@@ -31,9 +31,17 @@ PRODUCT_COPY_FILES += \
     device/lge/msm7x27a-common/rootdir/root/init.lge.usb.rc:root/init.lge.usb.rc
 
 # Common audio policy and media codecs
+ifneq ($(filter cm_vee3 lineage_vee3,$(TARGET_PRODUCT)),)
+DEVICE_PACKAGE_OVERLAYS += device/lge/msm7x27a-common/overlay-vee3-fm
+PRODUCT_PACKAGES += vee3_fm_loader
 PRODUCT_COPY_FILES += \
-    device/lge/msm7x27a-common/rootdir/system/etc/audio_policy.conf:system/etc/audio_policy.conf \
-    device/lge/msm7x27a-common/rootdir/system/etc/media_codecs.xml:system/etc/media_codecs.xml
+    vendor/lge/vee3/proprietary/bin/fm_qsoc_patches_vee3:system/bin/fm_qsoc_patches_vee3
+
+PRODUCT_COPY_FILES += device/lge/msm7x27a-common/rootdir/system/etc/audio_policy_vee3_fm.conf:system/etc/audio_policy.conf
+else
+PRODUCT_COPY_FILES += device/lge/msm7x27a-common/rootdir/system/etc/audio_policy.conf:system/etc/audio_policy.conf
+endif
+PRODUCT_COPY_FILES += device/lge/msm7x27a-common/rootdir/system/etc/media_codecs.xml:system/etc/media_codecs.xml
 
 # Common Keylayouts
 PRODUCT_COPY_FILES += \
@@ -153,6 +161,11 @@ PRODUCT_PACKAGES += \
     audio_policy.msm7x27a \
     libaudioparameter \
     libaudio-resampler
+
+# FM Radio (LineageOS)
+PRODUCT_PACKAGES += \
+    FMRadio \
+    libfmjni
 
 # BT HAL
 PRODUCT_PACKAGES += \

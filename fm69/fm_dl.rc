@@ -1,0 +1,7 @@
+# Started on demand by the stock LineageOS JNI, before RX is enabled.
+service fm_dl /system/bin/vee3_fm_loader
+    class late_start
+    user root
+    group root
+    disabled
+    oneshot
