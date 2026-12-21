@@ -250,6 +250,10 @@ protected:
 
 private:
 
+#ifdef VEE3_FM_DIRECT
+    void        stopFmPatch_l();
+    int         mFmPatchFd;
+#endif
     status_t    doAudioRouteOrMute(uint32_t device);
     status_t    setMicMute_nosync(bool state);
     status_t    checkMicMute();

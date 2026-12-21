@@ -6,12 +6,17 @@
 LOCAL_PATH := $(call my-dir)
 
 common_cflags := -D_POSIX_SOURCE
+ifeq ($(TARGET_DEVICE),vee3)
+    common_cflags += -DVEE3_FM_DIRECT
+endif
 ifeq ($(strip $(NEW_INPUT_AUDIO_HAL)),true)
     common_cflags += -DNEW_INPUT_AUDIO_HAL
 endif
 
+ifneq ($(TARGET_DEVICE),vee3)
 ifeq ($(strip $(AUDIO_FEATURE_ENABLED_FM)),true)
     common_cflags += -DQCOM_FM_ENABLED
+endif
 endif
 
 ifneq ($(strip $(QCOM_PROXY_DEVICE_ENABLED)),false)
