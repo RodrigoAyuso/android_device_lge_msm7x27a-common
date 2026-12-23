@@ -251,7 +251,9 @@ protected:
 private:
 
 #ifdef VEE3_FM_DIRECT
+    status_t    startFmPatch_l(uint32_t route);
     void        stopFmPatch_l();
+    void        setFmParameters(AudioParameter &param);
     int         mFmPatchFd;
 #endif
     status_t    doAudioRouteOrMute(uint32_t device);

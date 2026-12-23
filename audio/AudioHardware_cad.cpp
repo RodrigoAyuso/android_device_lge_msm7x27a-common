@@ -24,6 +24,7 @@
 #include <utils/Log.h>
 #include <utils/String8.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/types.h>
@@ -195,6 +196,9 @@ AudioHardware::AudioHardware():
                 CHECK_FOR(I2S_TX);
 #ifdef VEE3_FM_DIRECT
                 CHECK_FOR(FM_DIGITAL_HEADSET_SPKR_STEREO);
+                CHECK_FOR(FM_DIGITAL_SPEAKER_PHONE_MONO);
+                CHECK_FOR(LP_FM_HEADSET_SPKR_STEREO_RX);
+                CHECK_FOR(LP_FM_HEADSET_SPKR_STEREO_PLUS_HEADSET_SPKR_STEREO_RX);
 #endif
 #ifdef QCOM_FM_ENABLED
                 CHECK_FOR(LP_FM_HEADSET_SPKR_STEREO_RX);
@@ -516,6 +520,9 @@ status_t AudioHardware::setParameters(const String8& keyValuePairs)
     if (keyValuePairs.length() == 0)
         return BAD_VALUE;
 
+#ifdef VEE3_FM_DIRECT
+    setFmParameters(param);
+#endif
     key = String8(BT_NREC_KEY);
     if (param.get(key, value) == NO_ERROR) {
         if (value == BT_NREC_VALUE_ON)
@@ -874,7 +881,11 @@ static status_t do_route_audio_rpc(uint32_t device, bool ear_mute,
         ALOGV("In SND_DEVICE_FM_DIGITAL_STEREO_HEADSET");
     } else if (device == SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE) {
         args.device.rx_device = CAD_HW_DEVICE_ID_FM_DIGITAL_SPEAKER_PHONE_MONO;
+#ifdef VEE3_FM_DIRECT
+        args.device.tx_device = CAD_HW_DEVICE_ID_NONE; // As in the stock HAL.
+#else
         args.device.tx_device = CAD_HW_DEVICE_ID_FM_DIGITAL_SPEAKER_PHONE_MIC;
+#endif
         ALOGV("In SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE");
     } else if (device == SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET) {
         args.device.rx_device = CAD_HW_DEVICE_ID_FM_DIGITAL_BT_A2DP_SPKR;
@@ -897,6 +908,7 @@ static status_t do_route_audio_rpc(uint32_t device, bool ear_mute,
     if ((device != SND_DEVICE_CURRENT) && (!mic_mute)
 #if defined(QCOM_FM_ENABLED) || defined(VEE3_FM_DIRECT)
       && (device != SND_DEVICE_FM_DIGITAL_STEREO_HEADSET)
+      && (device != SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC)
       && (device != SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE)
       && (device != SND_DEVICE_FM_DIGITAL_BT_A2DP_HEADSET)
 #endif
@@ -928,24 +940,180 @@ static bool fmWiredDevice(uint32_t device)
            device == AUDIO_DEVICE_OUT_WIRED_HEADPHONE;
 }
 
+// Recipe of the stock LG-E425f 4.1.2 HAL (audio.primary.msm7627a, device 10
+// "FM_HEADSET"): the WCN2243 is in analog mode, but the CAD endpoint is
+// FM_DIGITAL_HEADSET_SPKR_STEREO (65) with TX NONE, /dev/msm_fm is never opened
+// and the volume range is 0 to 15.
+// ro.fm.analogpath.supported selects it; debug.vee3.fm.analog=0|1 overrides it
+// here and in libfmjni.
+static bool fmAnalogSelected()
+{
+    char value[PROPERTY_VALUE_MAX];
+    property_get("debug.vee3.fm.analog", value, "");
+    if (!strcmp(value, "0") || !strcmp(value, "1"))
+        return value[0] == '1';
+    property_get("ro.fm.analogpath.supported", value, "false");
+    return !strcmp(value, "true");
+}
+
+// Route owned by the active patch. Analog FM has no /dev/msm_fm session:
+// mFmPatchFd then holds a /dev/null placeholder that only means "patch active".
+static uint32_t sFmPatchDevice = -1;
+static bool sFmPatchAnalog = false;
+
+// The app holds an AudioPatch. The route itself may be suspended meanwhile by a
+// call, a capture, the output device or volume 0; doRouting() resumes it.
+static bool sFmPatchWanted = false;
+// Set by the app: "fm_speakerphone=on|off" (stock key) and "fm_volume=0..15".
+static bool sFmSpeaker = false;
+static int sFmVolume = 15;
+
+// debug.vee3.fm.endpoint=25|57 tries the CAF analog endpoints instead of 65.
+static uint32_t fmRoute(bool analog)
+{
+    char value[PROPERTY_VALUE_MAX];
+    property_get("debug.vee3.fm.endpoint", value, "65");
+    if (analog && !strcmp(value, "25"))
+        return SND_DEVICE_FM_ANALOG_STEREO_HEADSET;
+    if (analog && !strcmp(value, "57"))
+        return SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC;
+    return SND_DEVICE_FM_DIGITAL_STEREO_HEADSET;
+}
+
+// Route for the current output, or -1 when FM must not be heard. The speaker is
+// used only on request, so unplugging the headset does not move FM to it.
+static uint32_t fmTargetRoute(uint32_t outputDevices)
+{
+    if (sFmVolume == 0) // CAD volume 0 is still audible: leave the FM route.
+        return -1;
+    if (outputDevices & (AUDIO_DEVICE_OUT_WIRED_HEADSET | AUDIO_DEVICE_OUT_WIRED_HEADPHONE))
+        return fmRoute(fmAnalogSelected());
+    if ((outputDevices & AUDIO_DEVICE_OUT_SPEAKER) && sFmSpeaker)
+        return SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE;
+    return -1;
+}
+
+static uint32_t fmRxEndpoint(uint32_t device)
+{
+    if (device == SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE)
+        return CAD_HW_DEVICE_ID_FM_DIGITAL_SPEAKER_PHONE_MONO;
+    if (device == SND_DEVICE_FM_ANALOG_STEREO_HEADSET)
+        return CAD_HW_DEVICE_ID_LP_FM_HEADSET_SPKR_STEREO_RX;
+    if (device == SND_DEVICE_FM_ANALOG_STEREO_HEADSET_CODEC)
+        return CAD_HW_DEVICE_ID_LP_FM_HEADSET_SPKR_STEREO_PLUS_HEADSET_SPKR_STEREO_RX;
+    return CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_SPKR_STEREO;
+}
+
+// The music mixer volume cannot control a direct path; the app sends the level.
+// debug.vee3.fm.volume=1..15 overrides it.
+static uint32_t fmGain(bool analog)
+{
+    char value[PROPERTY_VALUE_MAX];
+    property_get("debug.vee3.fm.volume", value, "");
+    int volume = value[0] ? atoi(value) : sFmVolume;
+    if (volume > 15) volume = 15;
+    if (!analog) volume = (volume * 5 + 7) / 15;
+    if (volume < 1) volume = 1;
+    return static_cast<uint32_t>(volume);
+}
+
+// How the FM route is entered. The modem changes the codec path asynchronously
+// (about 100 ms in the AUDMGR events) and returns success at once, so a second
+// CAD_SET_DEVICE sent right after the first can leave the path silent.
+// debug.vee3.fm.seq: 1 = one call, CAD gates muted (stock HAL)
+//                    2 = one call, gates open (default)
+//                    3 = muted call, wait for the modem, open call
+static int fmSequence()
+{
+    char value[PROPERTY_VALUE_MAX];
+    property_get("debug.vee3.fm.seq", value, "2");
+    const int seq = atoi(value);
+    return seq >= 1 && seq <= 3 ? seq : 2;
+}
+static const useconds_t kFmPreRouteUs = 50000;  // As in the stock HAL.
+static const useconds_t kFmSettleUs = 150000;
+
+// Gain in use, to skip redundant volume calls.
+static uint32_t sFmGain = 0;
+
 // mLock must be held. Cleanup is safe after failed opens and failed starts.
 void AudioHardware::stopFmPatch_l()
 {
     if (mFmPatchFd < 0)
         return;
-    do_route_audio_rpc(SND_DEVICE_FM_DIGITAL_STEREO_HEADSET, true, true, m7xsnddriverfd);
-    if (ioctl(mFmPatchFd, AUDIO_STOP, 0) < 0)
-        ALOGW("FM66: AUDIO_STOP failed: %d", errno);
+    // Analog: the caller selects the normal route next; a muted call here would
+    // only overlap with it in the modem.
+    if (!sFmPatchAnalog) {
+        do_route_audio_rpc(sFmPatchDevice, true, true, m7xsnddriverfd);
+        if (ioctl(mFmPatchFd, AUDIO_STOP, 0) < 0)
+            ALOGW("FM66: AUDIO_STOP failed: %d", errno);
+    }
+    sFmPatchDevice = -1;
+    sFmPatchAnalog = false;
     ::close(mFmPatchFd);
     mFmPatchFd = -1;
     clearCurDevice();
     ALOGI("FM66: DSP session released");
 }
 
+// mLock must be held. Starts the patch, or moves an active one to another route.
+status_t AudioHardware::startFmPatch_l(uint32_t route)
+{
+    const bool analog = mFmPatchFd >= 0 ? sFmPatchAnalog : fmAnalogSelected();
+    const uint32_t rx_dev = fmRxEndpoint(route);
+    if (m7xsnddriverfd < 0 || rx_dev == (uint32_t)-1 ||
+        CAD_HW_DEVICE_ID_NONE == (uint32_t)-1) {
+        ALOGW("FM73: no endpoint for route %u", route);
+        return INVALID_OPERATION;
+    }
+
+    // TX is NONE.
+    // FM I2S pinmux is owned by the kernel Tavarua driver, not raw I2C here.
+    const int seq = fmSequence();
+    const bool closed = seq != 2;
+    usleep(kFmPreRouteUs);
+    status_t rc = do_route_audio_rpc(route, closed, closed, m7xsnddriverfd);
+    sFmPatchDevice = route;
+    sFmPatchAnalog = analog;
+    if (rc == NO_ERROR && mFmPatchFd < 0) {
+        mFmPatchFd = ::open(analog ? "/dev/null" : "/dev/msm_fm", O_RDWR);
+        if (mFmPatchFd < 0)
+            rc = -errno;
+        else if (!analog && ioctl(mFmPatchFd, AUDIO_START, 0) < 0)
+            rc = -errno;
+    }
+
+    if (rc == NO_ERROR) {
+        usleep(kFmSettleUs);
+        if (seq == 3) {
+            rc = do_route_audio_rpc(route, false, false, m7xsnddriverfd);
+            usleep(kFmSettleUs);
+        }
+    }
+    // The stock HAL sets the volume on the current route, after the route.
+    sFmGain = fmGain(analog);
+    if (rc == NO_ERROR)
+        rc = set_volume_rpc(rx_dev, CAD_HW_DEVICE_ID_NONE, SND_METHOD_VOICE,
+                            sFmGain, m7xsnddriverfd);
+    if (rc != NO_ERROR) {
+        ALOGE("FM66: hardware patch failed rc=%d", rc);
+        stopFmPatch_l();
+        clearCurDevice(); // The caller restores the normal route.
+        return rc;
+    }
+    mCurSndDevice = route;
+    ALOGI("FM73: hardware patch active (chip %s) rx=%u tx=%u seq=%d gain=%u pcm=%d",
+          analog ? "analog" : "digital", rx_dev, CAD_HW_DEVICE_ID_NONE,
+          seq, sFmGain, !checkOutputStandby());
+    return NO_ERROR;
+}
+
 int AudioHardware::createAudioPatch(unsigned int num_sources,
         const struct audio_port_config *sources, unsigned int num_sinks,
         const struct audio_port_config *sinks, audio_patch_handle_t *handle)
 {
+    // The sink is always the headset (it is the antenna); the audible route
+    // follows the output device, see fmTargetRoute().
     if (!handle || !sources || !sinks || num_sources != 1 || num_sinks != 1 ||
         sources[0].type != AUDIO_PORT_TYPE_DEVICE || sinks[0].type != AUDIO_PORT_TYPE_DEVICE ||
         sources[0].ext.device.type != AUDIO_DEVICE_IN_FM_TUNER ||
@@ -954,57 +1122,26 @@ int AudioHardware::createAudioPatch(unsigned int num_sources,
     if (*handle != AUDIO_PATCH_HANDLE_NONE && *handle != kFmPatchHandle)
         return BAD_VALUE;
 
-    Mutex::Autolock lock(mLock);
-    if (mMode != AUDIO_MODE_NORMAL || !mOutput || !fmWiredDevice(mOutput->devices()) ||
-        getActiveInput_l() != NULL || m7xsnddriverfd < 0 ||
-        CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_SPKR_STEREO == (uint32_t)-1 ||
-        CAD_HW_DEVICE_ID_NONE == (uint32_t)-1) {
-        ALOGW("FM66: patch unavailable: mode=%d output=%x input=%d endpoint=%u",
-              mMode, mOutput ? mOutput->devices() : 0,
-              getActiveInput_l() != NULL, CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_SPKR_STEREO);
-        return INVALID_OPERATION;
+    status_t rc = NO_ERROR;
+    {
+        Mutex::Autolock lock(mLock);
+        sFmPatchWanted = true;
+        const uint32_t output = mOutput ? mOutput->devices() : 0;
+        const uint32_t route = mMode == AUDIO_MODE_NORMAL && getActiveInput_l() == NULL ?
+                fmTargetRoute(output) : (uint32_t)-1;
+        if (route == (uint32_t)-1)
+            ALOGI("FM73: patch accepted, route suspended: mode=%d output=%x speaker=%d volume=%d",
+                  mMode, output, sFmSpeaker, sFmVolume);
+        else if (mFmPatchFd < 0 || route != sFmPatchDevice)
+            rc = startFmPatch_l(route);
+        if (rc != NO_ERROR)
+            sFmPatchWanted = false;
     }
-    if (mFmPatchFd >= 0) {
-        *handle = kFmPatchHandle;
-        return NO_ERROR;
-    }
-
-    // Begin muted. Both CAD gates must be open for digital FM; TX is NONE.
-    // FM I2S pinmux is owned by the kernel Tavarua driver, not raw I2C here.
-    status_t rc = do_route_audio_rpc(SND_DEVICE_FM_DIGITAL_STEREO_HEADSET,
-                                     true, true, m7xsnddriverfd);
-    if (rc == NO_ERROR) {
-        mFmPatchFd = ::open("/dev/msm_fm", O_RDWR);
-        if (mFmPatchFd < 0)
-            rc = -errno;
-    }
-    if (rc == NO_ERROR && ioctl(mFmPatchFd, AUDIO_START, 0) < 0)
-        rc = -errno;
-
-    // Capped diagnostic gain; music mixer volume cannot control a direct DSP path.
-    char value[PROPERTY_VALUE_MAX];
-    property_get("debug.vee3.fm.volume", value, "1");
-    const int volume = (!strcmp(value, "2")) ? 2 : 1;
-    if (rc == NO_ERROR)
-        rc = set_volume_rpc(CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_SPKR_STEREO,
-                            CAD_HW_DEVICE_ID_NONE, SND_METHOD_VOICE,
-                            static_cast<uint32_t>(volume), m7xsnddriverfd);
-    if (rc == NO_ERROR)
-        rc = do_route_audio_rpc(SND_DEVICE_FM_DIGITAL_STEREO_HEADSET,
-                                false, false, m7xsnddriverfd);
     if (rc != NO_ERROR) {
-        ALOGE("FM66: hardware patch failed rc=%d", rc);
-        stopFmPatch_l();
-        // Restore the normal wired route even when the DSP could not open.
-        doAudioRouteOrMute(SND_DEVICE_HEADSET);
-        clearCurDevice();
+        doRouting(NULL);
         return rc;
     }
-    mCurSndDevice = SND_DEVICE_FM_DIGITAL_STEREO_HEADSET;
     *handle = kFmPatchHandle;
-    ALOGI("FM66: hardware patch active rx=%u tx=%u gain=%d",
-          CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_SPKR_STEREO,
-          CAD_HW_DEVICE_ID_NONE, volume);
     return NO_ERROR;
 }
 
@@ -1015,12 +1152,46 @@ int AudioHardware::releaseAudioPatch(audio_patch_handle_t handle)
     bool restore = false;
     {
         Mutex::Autolock lock(mLock);
+        sFmPatchWanted = false;
         restore = mFmPatchFd >= 0;
         stopFmPatch_l();
     }
     if (restore)
         doRouting(NULL);
     return NO_ERROR;
+}
+
+void AudioHardware::setFmParameters(AudioParameter &param)
+{
+    int volume;
+    String8 speaker;
+    const bool hasVolume = param.getInt(String8("fm_volume"), volume) == NO_ERROR;
+    const bool hasSpeaker = param.get(String8("fm_speakerphone"), speaker) == NO_ERROR;
+    if (!hasVolume && !hasSpeaker)
+        return;
+
+    bool reroute;
+    {
+        Mutex::Autolock lock(mLock);
+        if (hasSpeaker)
+            sFmSpeaker = speaker == "on";
+        if (hasVolume)
+            sFmVolume = volume < 0 ? 0 : (volume > 15 ? 15 : volume);
+        ALOGI("FM73: volume=%d speaker=%d active=%d", sFmVolume, sFmSpeaker,
+              mFmPatchFd >= 0);
+        if (sFmVolume > 0 && mFmPatchFd >= 0 && fmGain(sFmPatchAnalog) != sFmGain) {
+            sFmGain = fmGain(sFmPatchAnalog);
+            set_volume_rpc(fmRxEndpoint(sFmPatchDevice), CAD_HW_DEVICE_ID_NONE,
+                           SND_METHOD_VOICE, sFmGain, m7xsnddriverfd);
+        }
+        // When the speaker is turned off, the output change that follows moves the
+        // route straight to the headset; do not drop it in between.
+        const bool leavingSpeaker = mFmPatchFd >= 0 && !sFmSpeaker && sFmVolume > 0 &&
+                sFmPatchDevice == SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE;
+        reroute = sFmPatchWanted && !leavingSpeaker;
+    }
+    if (reroute)
+        doRouting(NULL); // Follows the speaker request; volume 0 leaves the route.
 }
 #endif // VEE3_FM_DIRECT
 
@@ -1087,10 +1258,14 @@ status_t AudioHardware::doRouting(AudioStreamInMSM72xx *input,
     if (!outputDevices && mOutput)
         outputDevices = mOutput->devices();
 #ifdef VEE3_FM_DIRECT
-    if (mFmPatchFd >= 0) {
-        if (!input && mMode == AUDIO_MODE_NORMAL && fmWiredDevice(outputDevices))
+    if (sFmPatchWanted) {
+        // Calls, capture and disconnection take priority over the radio, which
+        // comes back at the first routing request after they end.
+        const uint32_t route = mMode == AUDIO_MODE_NORMAL && getActiveInput_l() == NULL ?
+                fmTargetRoute(outputDevices) : (uint32_t)-1;
+        if (route != (uint32_t)-1 &&
+            ((mFmPatchFd >= 0 && route == sFmPatchDevice) || startFmPatch_l(route) == NO_ERROR))
             return NO_ERROR;
-        // Calls, capture and disconnection take priority over the radio.
         stopFmPatch_l();
     }
 #endif
@@ -1497,6 +1672,10 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void *buffer,
         // fill 2 buffers before AUDIO_START
         mStartCount = AUDIO_HW_NUM_OUT_BUF;
         mStandby = false;
+#ifdef VEE3_FM_DIRECT
+        if (mHardware->mFmPatchFd >= 0)
+            ALOGI("FM73: PCM session opened");
+#endif
     }
 
     while (count) {
@@ -1546,6 +1725,10 @@ status_t AudioHardware::AudioStreamOutMSM72xx::standby()
 #endif /*SRS_PROCESSING*/
         ::close(mFd);
         mFd = -1;
+#ifdef VEE3_FM_DIRECT
+        if (mHardware->mFmPatchFd >= 0)
+            ALOGI("FM73: PCM session closed");
+#endif
     }
     mStandby = true;
     return status;
