@@ -275,6 +275,11 @@ PRODUCT_PROPERTY_OVERRIDES += \
     dalvik.vm.dex2oat-threads=1 \
     dalvik.vm.boot-dex2oat-threads=1
 
+# Keep fewer idle processes: with about 414 MB of RAM the default of 32 (16 of
+# them empty) fills zRAM and leaves the foreground app thrashing its file pages.
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.sys.fw.bg_apps_limit=12
+
 # Tracks at other rates (SoundPool pitch) still need resampling; use the cheap one.
 PRODUCT_PROPERTY_OVERRIDES += \
     af.resampler.quality=5

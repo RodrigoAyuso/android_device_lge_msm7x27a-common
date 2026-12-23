@@ -16,3 +16,12 @@ on property:sys.boot_completed=1
     write /sys/block/mmcblk0/queue/iosched/writes_starved 2
     write /sys/block/mmcblk0/queue/iosched/fifo_batch 4
     write /sys/block/mmcblk0/queue/read_ahead_kb 128
+
+    # Drop cached processes before the file cache of the foreground app starts to
+    # thrash. Mostly the last level (adj 906, empty processes) is higher than the
+    # framework value; a higher level for adj 900 also kills the app just left.
+    # Visible apps and services keep their values. In pages.
+    write /sys/module/lowmemorykiller/parameters/minfree 5529,7557,9584,12902,16384,26624
+
+    # Let kswapd work earlier, so that apps enter direct reclaim less often.
+    write /proc/sys/vm/extra_free_kbytes 6144
