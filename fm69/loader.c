@@ -2,6 +2,7 @@
 #include <cutils/log.h>
 #include <cutils/properties.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -17,6 +18,24 @@ static int prop_equals(const char *key, const char *expected)
     return strcmp(v, expected) == 0;
 }
 
+/* The downloader exits with 0 even if a DAC register write fails. Its log is
+ * the only result. "UnConfiguring DAC" (digital) must not match. */
+static int dac_configured(const char *path)
+{
+    char buf[1024];
+    ssize_t n;
+    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+
+    if (fd < 0)
+        return 0;
+    n = read(fd, buf, sizeof(buf) - 1);
+    close(fd);
+    if (n <= 0)
+        return 0;
+    buf[n] = '\0';
+    return strstr(buf, "\nConfiguring DAC : Success") != NULL;
+}
+
 int main(void)
 {
     const char path[] = "/system/bin/fm_qsoc_patches_vee3";
@@ -24,13 +43,17 @@ int main(void)
     int status = 0;
     struct timespec start, now;
     struct stat st;
-    const char *paths[] = {"/data/app/fm_cal", "/data/app/fm_dld_enable"};
+    const char dac_log[] = "/data/app/fm_dacconfig_mode";
+    const char *paths[] = {"/data/app/fm_cal", "/data/app/fm_dld_enable", dac_log};
     unsigned int i;
+    /* "normal": firmware, before RX. "config_dac": analog DAC, after RX is on. */
+    const int dac = prop_equals("hw.fm.mode", "config_dac");
+    const long limit_ms = dac ? 3000L : 7000L;
 
     if (!prop_equals("ro.product.device", "vee3") ||
         !prop_equals("ro.board.platform", "msm7x27a") ||
         !prop_equals("hw.fm.version", "67240453") ||
-        !prop_equals("hw.fm.mode", "normal") ||
+        (!dac && !prop_equals("hw.fm.mode", "normal")) ||
         !prop_equals("hw.fm.init", "0")) {
         ALOGE("Refusing loader: unexpected device, chip or state");
         return 1;
@@ -49,14 +72,27 @@ int main(void)
         }
     }
 
+    /* The downloader silently skips the DAC without this property. */
+    if (dac && !prop_equals("ro.fm.analogpath.supported", "true")) {
+        ALOGE("ro.fm.analogpath.supported is not true; DAC not configured");
+        return 1;
+    }
+    if (dac && unlink(dac_log) < 0 && errno != ENOENT) {
+        ALOGE("Cannot clear %s: %s", dac_log, strerror(errno));
+        return 1;
+    }
+
     if (clock_gettime(CLOCK_MONOTONIC, &start) < 0)
         return 1;
-    ALOGI("Starting WCN2243 2.0 patch download");
+    ALOGI(dac ? "Configuring WCN2243 analog DAC" : "Starting WCN2243 2.0 patch download");
     pid = fork();
     if (pid < 0)
         return 1;
     if (pid == 0) {
-        execl(path, path, "67240453", "0", "false", (char *)0);
+        if (dac)
+            execl(path, path, "67240453", "3", "true", (char *)0);
+        else
+            execl(path, path, "67240453", "0", "false", (char *)0);
         _exit(127);
     }
 
@@ -72,10 +108,10 @@ int main(void)
         }
         if (clock_gettime(CLOCK_MONOTONIC, &now) < 0 ||
             (now.tv_sec - start.tv_sec) * 1000L +
-            (now.tv_nsec - start.tv_nsec) / 1000000L >= 7000) {
+            (now.tv_nsec - start.tv_nsec) / 1000000L >= limit_ms) {
             kill(pid, SIGKILL);
             while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-            ALOGE("Patch download exceeded 7s; restart the phone before retrying");
+            ALOGE("Downloader exceeded %ld ms; restart the phone before retrying", limit_ms);
             return 1;
         }
         usleep(20000);
@@ -84,12 +120,16 @@ int main(void)
         ALOGE("Patch downloader failed, wait status=%d", status);
         return 1;
     }
+    if (dac && !dac_configured(dac_log)) {
+        ALOGE("Analog DAC configuration failed; see %s", dac_log);
+        return 1;
+    }
 
     /* Never fake readiness. A successful legacy return is required. */
     if (property_set("hw.fm.init", "1") != 0) {
         ALOGE("Unable to publish hw.fm.init");
         return 1;
     }
-    ALOGI("Patch download completed; hw.fm.init=1");
+    ALOGI("%s completed; hw.fm.init=1", dac ? "Analog DAC configuration" : "Patch download");
     return 0;
 }

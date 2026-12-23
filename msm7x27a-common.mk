@@ -34,6 +34,8 @@ PRODUCT_COPY_FILES += \
 ifneq ($(filter cm_vee3 lineage_vee3,$(TARGET_PRODUCT)),)
 DEVICE_PACKAGE_OVERLAYS += device/lge/msm7x27a-common/overlay-vee3-fm
 PRODUCT_PACKAGES += vee3_fm_loader
+# As in the stock LG-E425f build.prop. fm_qsoc_patches needs it for the DAC.
+PRODUCT_PROPERTY_OVERRIDES += ro.fm.analogpath.supported=true
 PRODUCT_COPY_FILES += \
     vendor/lge/vee3/proprietary/bin/fm_qsoc_patches_vee3:system/bin/fm_qsoc_patches_vee3
 
