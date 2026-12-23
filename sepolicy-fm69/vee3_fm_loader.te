@@ -4,5 +4,18 @@ init_daemon_domain(vee3_fm_loader)
 set_prop(vee3_fm_loader, fm_prop)
 allow vee3_fm_loader i2c_device:chr_file rw_file_perms;
 allow vee3_fm_loader system_file:file rx_file_perms;
-# Experimental on the existing permissive build. Audit the legacy calibration
-# file accesses separately before enabling this service on an enforcing build.
+# Audited for enforcing: see the rules for /data/app below.
+
+# The legacy downloader has fixed paths in /data/app for its calibration data and
+# logs. They get their own type there, so that it can not touch any package.
+allow vee3_fm_loader apk_data_file:dir { search write add_name remove_name };
+# /data/app belongs to system and the loader runs as root.
+allow vee3_fm_loader self:capability dac_override;
+allow vee3_fm_loader fm_data_file:file create_file_perms;
+type_transition vee3_fm_loader apk_data_file:file fm_data_file "fm_cal";
+type_transition vee3_fm_loader apk_data_file:file fm_data_file "fm_wa_mode";
+type_transition vee3_fm_loader apk_data_file:file fm_data_file "fm_dld_enable";
+type_transition vee3_fm_loader apk_data_file:file fm_data_file "fm_dacconfig_mode";
+type_transition vee3_fm_loader apk_data_file:file fm_data_file "Riva_fm_cal";
+allow vee3_fm_loader fm_radio_device:chr_file r_file_perms;
+allow system_server fm_data_file:file getattr;

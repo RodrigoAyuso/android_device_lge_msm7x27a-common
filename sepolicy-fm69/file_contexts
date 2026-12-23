@@ -1,1 +1,2 @@
 /system/bin/vee3_fm_loader  u:object_r:vee3_fm_loader_exec:s0
+/data/app/(fm_cal|fm_wa_mode|fm_dld_enable|fm_dacconfig_mode|Riva_fm_cal)    u:object_r:fm_data_file:s0
