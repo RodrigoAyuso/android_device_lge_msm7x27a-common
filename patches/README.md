@@ -42,6 +42,8 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
   instead of being interpreted until the device charges idle.
 - frameworks_base/0004-bluetooth-turn-on-without-le.patch: without LE nothing took
   the adapter from BLE_ON to ON, so Bluetooth had to be turned on twice.
+- bionic/0001-libc-arm-cortex-a9-keep-r3-in-small-memset.patch: Gangstar 2 depends on
+  r3 surviving memset(); without it the game overwrites its own stack while loading.
 - frameworks_av/0002-softavcdec-relief-on-slow-single-core.patch: when the
   software H.264 decoder of a single-core device is too slow, drops deblocking,
   then disposable frames, instead of freezing until the next key frame.

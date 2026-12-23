@@ -1,0 +1,64 @@
+Subject: [PATCH] libc: arm: cortex-a9: keep r3 in small memset() calls
+
+Gangstar 2 passes an int to sprintf("%f"), so half of the double is whatever is in
+r3. It zeroes r3 before a memset() that used to leave it alone. With a stack address
+in there the text gets some 140 digits and overwrites the return address of the game
+("stack corruption detected"). Use ip as the pointer instead; same speed.
+
+---
+diff --git a/libc/arch-arm/cortex-a9/bionic/memset.S b/libc/arch-arm/cortex-a9/bionic/memset.S
+index b39fcc4ae..778c27dff 100644
+--- a/libc/arch-arm/cortex-a9/bionic/memset.S
++++ b/libc/arch-arm/cortex-a9/bionic/memset.S
+@@ -71,7 +71,12 @@ ENTRY(memset)
+         cmp         r2, #132
+         bhi         .L_memset_large_copy
+ 
+-        mov         r3, r0
++        /*
++         * r3 is left alone although the ABI does not ask for it: Gangstar 2 zeroes it,
++         * calls memset() and passes it on as half of a double. An address in there made
++         * sprintf("%f") write some 140 digits over its stack.
++         */
++        mov         ip, r0
+         vdup.8      q0, r1
+ 
+         /* make sure we have at least 32 bytes to write */
+@@ -81,7 +86,7 @@ ENTRY(memset)
+ 
+ 1:      /* The main loop writes 32 bytes at a time */
+         subs        r2, r2, #32
+-        vst1.8      {d0 - d3}, [r3]!
++        vst1.8      {d0 - d3}, [ip]!
+         bhs         1b
+ 
+ 2:      /* less than 32 left */
+@@ -90,17 +95,18 @@ ENTRY(memset)
+         beq         3f
+ 
+         // writes 16 bytes, 128-bits aligned
+-        vst1.8      {d0, d1}, [r3]!
++        vst1.8      {d0, d1}, [ip]!
+ 3:      /* write up to 15-bytes (count in r2) */
+-        movs        ip, r2, lsl #29
+-        bcc         1f
+-        vst1.8      {d0}, [r3]!
+-1:      bge         2f
+-        vst1.32     {d0[0]}, [r3]!
+-2:      movs        ip, r2, lsl #31
+-        strbmi      r1, [r3], #1
+-        strbcs      r1, [r3], #1
+-        strbcs      r1, [r3], #1
++        tst         r2, #8
++        beq         1f
++        vst1.8      {d0}, [ip]!
++1:      tst         r2, #4
++        beq         2f
++        vst1.32     {d0[0]}, [ip]!
++2:      movs        r2, r2, lsl #31
++        strbmi      r1, [ip], #1
++        strbcs      r1, [ip], #1
++        strbcs      r1, [ip], #1
+         bx          lr
+ 
+ .L_memset_large_copy:
