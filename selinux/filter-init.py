@@ -25,7 +25,12 @@ def render(source, device):
         raise RuntimeError('Expected the sensor data directory action')
     return source.replace(anchor, anchor + '\n    restorecon_recursive /data/misc/sensor'
                           + '\n    restorecon /data/fifo_cmd /data/sensord.err /mpt/prox_calibration.dat /data/cam_socket0'
-                          + '\n    restorecon_recursive /cache')
+                          + '\n    restorecon_recursive /cache'
+                          # Recovery writes these without a label. The line above does not
+                          # look at them again unless file_contexts changed.
+                          + '\n    restorecon /cache/recovery /cache/recovery/log /cache/recovery/last_log'
+                          + ' /cache/recovery/last_install /cache/recovery/last_kmsg /cache/recovery/last_locale'
+                          + ' /cache/recovery/command /cache/recovery/block.map /cache/recovery/uncrypt_file')
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
