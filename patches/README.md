@@ -13,6 +13,19 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
   ImageWriter::GetImageMethodAddress() so the relocation uses the owning image
   instead of the first image's base.
 
+- hardware_qcom_fm/0001-fm-select-analog-audio-path.patch: with
+  ro.fm.analogpath.supported=true (vee3), libfm_jni selects the analog path of
+  the Tavarua chip and runs fm_dl in config_dac mode before tuning, in the same
+  order as the stock LG-E425f 4.1.2 software. debug.vee3.fm.analog=0|1 overrides
+  it in libfmjni and in the audio HAL. Without the property nothing changes.
+- apps_FMRadio/0001-fm-play-through-hardware-patch-only.patch: when the audio
+  HAL cannot capture the tuner, FmService uses only the hardware patch, for the
+  headset and for the speaker, instead of an AudioRecord that is never
+  initialized. It sends fm_speakerphone=on|off and fm_volume=0..15 (from the
+  music volume) to the HAL and loops a silent track while FM plays, so that the
+  PCM session stays open. Recording FM reports an error on such devices. After
+  power up it enters the route twice (persist.sys.fm.reenter=false disables it).
+
 ART provenance: upstream commit
 [96e640c1909d21081a2c342d160ed65ba536dae0](https://github.com/LineageOS/android_art/commit/96e640c1909d21081a2c342d160ed65ba536dae0),
 "Fix the target art method address within a method object", bug 31311504,
@@ -28,7 +41,7 @@ bash device/lge/msm7x27a-common/apply-patches.sh --check
 bash device/lge/msm7x27a-common/apply-patches.sh
 ```
 
-The script checks both patches before applying either. A patch already present
+The script checks all patches before applying any. A patch already present
 in the working tree or HEAD is accepted. Conflicts and missing checkouts stop
 preflight. It preserves staged work and creates no commits in system/bt or art.
 Do not edit the target sources concurrently with patch application.
@@ -40,7 +53,7 @@ msm7x27a_apply_patches --check
 msm7x27a_brunch v1
 ```
 
-Replace v1 with vee3 for the other device. The brunch wrapper applies both
+Replace v1 with vee3 for the other device. The brunch wrapper applies all
 patches before it calls brunch. Normal mka or brunch calls do not apply them;
 run apply-patches.sh first when using those commands. Repeat the check after
 repo sync. The script does not stash, reset, or discard target changes.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Apply the device-carried Bluetooth, ART and Camera2 patches after repo sync.
+# Apply the device-carried patches (see patches/README.md) after repo sync.
 # Only target working files are changed; indexes and histories are preserved.
 set -euo pipefail
 
@@ -8,7 +8,7 @@ case "${1:-}" in
     --check) check_only=true; shift ;;
     --help|-h)
         echo "Usage: bash device/lge/msm7x27a-common/apply-patches.sh [--check]"
-        echo "Preflight the Bluetooth, ART and available Camera2 patches before changing sources."
+        echo "Preflight all device-carried patches before changing sources."
         exit 0 ;;
 esac
 if (( $# != 0 )); then
@@ -17,11 +17,13 @@ if (( $# != 0 )); then
 fi
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 top="$(cd "$script_dir/../../.." && pwd)"
-projects=("system/bt" "art")
-targets=("device/src/controller.c" "compiler/image_writer.cc")
+projects=("system/bt" "art" "hardware/qcom/fm" "packages/apps/FMRadio")
+targets=("device/src/controller.c" "compiler/image_writer.cc" "libfm_jni/FmRadioController.cpp" "src/com/android/fmradio/FmService.java")
 patches=(
     "patches/system_bt/0001-bt-warn-if-controller-misses-read-encryption-key-size.patch"
     "patches/art/0001-fix-reflected-method-image-address.patch"
+    "patches/hardware_qcom_fm/0001-fm-select-analog-audio-path.patch"
+    "patches/apps_FMRadio/0001-fm-play-through-hardware-patch-only.patch"
 )
 states=()
 

@@ -1,0 +1,85 @@
+From: msm7x27a-common <noreply@localhost>
+Subject: [PATCH] fm: support the analog audio path and configure its DAC
+
+libfm_jni leaves the Tavarua receiver on the digital (I2S) audio path. The
+stock LG-E425f 4.1.2 app and framework do this instead after RX is on and before
+tuning: select the analog path, then run fm_dl in "config_dac" mode.
+
+Do the same when ro.fm.analogpath.supported=true (debug.vee3.fm.analog=0|1
+overrides it). Without the property, behavior is unchanged.
+
+diff --git a/libfm_jni/FmRadioController.cpp b/libfm_jni/FmRadioController.cpp
+index ca524e7..ba8e11b 100644
+--- a/libfm_jni/FmRadioController.cpp
++++ b/libfm_jni/FmRadioController.cpp
+@@ -156,6 +156,60 @@ long FmRadioController :: GetChannel
+     return freq;
+ }
+ 
++// Analog output of the FM SoC. Must match the audio HAL route.
++// debug.vee3.fm.analog=0|1 overrides ro.fm.analogpath.supported.
++static bool is_analog_path()
++{
++    char value[PROPERTY_VALUE_MAX] = {'\0'};
++
++    property_get("debug.vee3.fm.analog", value, "");
++    if (!strcmp(value, "0") || !strcmp(value, "1"))
++        return value[0] == '1';
++    return property_get_bool("ro.fm.analogpath.supported", false);
++}
++
++// Same order as the stock LG app: with RX on and before tuning, select the
++// analog path, then run the fm_dl service in "config_dac" mode. The DAC is off
++// after every FM power up.
++static bool set_analog_mode(int fd)
++{
++    if (FmIoctlsInterface::set_control(fd, V4L2_CID_PRV_AUDIO_PATH,
++                                       AUDIO_ANALOG_PATH) != FM_SUCCESS) {
++        ALOGE("FM audio path: cannot select analog\n");
++        return false;
++    }
++    ALOGI("FM audio path: analog\n");
++
++    char value[PROPERTY_VALUE_MAX] = {'\0'};
++    int i;
++
++    // ctl.start is ignored while the firmware download instance is exiting.
++    for (i = 0; i < 20; i++) {
++        property_get("init.svc.fm_dl", value, "");
++        if (strcmp(value, "running") != 0)
++            break;
++        usleep(50000);
++    }
++    if (property_set(FM_INIT_PROP, "0") != 0 ||
++            property_set("hw.fm.isAnalog", "true") != 0 ||
++            property_set(FM_MODE_PROP, "config_dac") != 0 ||
++            property_set(SCRIPT_START_PROP, SOC_PATCH_DL_SCRPT) != 0) {
++        ALOGE("FM analog DAC: cannot start fm_dl\n");
++        return false;
++    }
++    for (i = 0; i < 40; i++) {
++        usleep(100000);
++        property_get(FM_INIT_PROP, value, "");
++        if (!strcmp(value, "1")) {
++            ALOGI("FM analog DAC configured\n");
++            return true;
++        }
++    }
++    ALOGE("FM analog DAC configuration failed or timed out\n");
++    property_set("ctl.stop", SOC_PATCH_DL_SCRPT);
++    return false;
++}
++
+ int FmRadioController ::Pwr_Up(int freq)
+ {
+     int ret = FM_SUCCESS;
+@@ -221,6 +275,9 @@ int FmRadioController ::Pwr_Up(int freq)
+                         }
+                         thsObj.SetRxSearchAfThs(FM_PERFORMANCE_PARAMS, fd_driver);
+                         SetStereo();
++                        // Reception still works without it, so do not fail.
++                        if (strcmp(value, "rome") != 0 && is_analog_path())
++                            set_analog_mode(fd_driver);
+                         ret = TuneChannel(freq);
+                         if (ret != FM_SUCCESS) {
+                             ALOGI("FM set freq command failed\n");

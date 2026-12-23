@@ -1,0 +1,242 @@
+diff --git a/src/com/android/fmradio/FmService.java b/src/com/android/fmradio/FmService.java
+index c336397..6814e0e 100644
+--- a/src/com/android/fmradio/FmService.java
++++ b/src/com/android/fmradio/FmService.java
+@@ -57,6 +57,8 @@ import android.os.Message;
+ import android.os.PowerManager;
+ import android.os.PowerManager.WakeLock;
+ import android.os.Process;
++import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.text.TextUtils;
+ import android.util.Log;
+ 
+@@ -249,7 +251,14 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+             Log.d(TAG, "onReceive, action = " + action + " / command = " + command);
+             // other app want FM stop, stop FM
+ 
+-            if (CMDPAUSE.equals(command)) {
++            if (AudioManager.VOLUME_CHANGED_ACTION.equals(action)
++                    || AudioManager.STREAM_MUTE_CHANGED_ACTION.equals(action)
++                    || AudioManager.STREAM_DEVICES_CHANGED_ACTION.equals(action)) {
++                if (intent.getIntExtra(AudioManager.EXTRA_VOLUME_STREAM_TYPE, -1)
++                        == AudioManager.STREAM_MUSIC && mPowerStatus == POWER_UP) {
++                    updateDirectAudio();
++                }
++            } else if (CMDPAUSE.equals(command)) {
+                 // need remove all messages, make power down will be execute
+                 mFmServiceHandler.removeCallbacksAndMessages(null);
+                 Log.d(TAG, "Stopping FM playback");
+@@ -368,8 +377,107 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+ 
+     private void setForceUse(boolean isSpeaker) {
+         mForcedUseForMedia = isSpeaker ? AudioSystem.FORCE_SPEAKER : AudioSystem.FORCE_NONE;
+-        AudioSystem.setForceUse(FOR_PROPRIETARY, mForcedUseForMedia);
+         mIsSpeakerUsed = isSpeaker;
++        if (isSpeaker) {
++            // The HAL must know about the request before the output device changes.
++            updateDirectAudio();
++        }
++        AudioSystem.setForceUse(FOR_PROPRIETARY, mForcedUseForMedia);
++        // The speaker and the headset have separate volume levels.
++        updateDirectAudio();
++    }
++
++    /**
++     * Whether the audio HAL cannot capture the tuner. FM is then only audible
++     * through the hardware patch, for the headset and for the speaker, and there
++     * is no PCM to render or to record.
++     */
++    private boolean isDirectOnly() {
++        return mDirectOnly;
++    }
++
++    /**
++     * Send the output and the volume to the audio HAL. The mixer applies the music
++     * volume only to PCM, which the hardware patch does not use.
++     */
++    private void updateDirectAudio() {
++        if (!isDirectOnly()) {
++            return;
++        }
++        int max = mAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
++        int index = mAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC);
++        int volume = 0;
++        if (index > 0 && max > 0) {
++            volume = Math.max(1, (index * DIRECT_VOLUME_MAX + max / 2) / max);
++        }
++        mAudioManager.setParameters("fm_speakerphone=" + (mIsSpeakerUsed ? "on" : "off")
++                + ";fm_volume=" + volume);
++    }
++
++    /**
++     * Start FM through the hardware patch, for devices without tuner capture.
++     */
++    private synchronized void startDirectAudio() {
++        boolean opening = mSilentTrack == null;
++        startSilentTrack();
++        updateDirectAudio();
++        if (mAudioPatch == null) {
++            if (opening) {
++                // The DSP session opens in the background; changing the route
++                // meanwhile can leave FM silent.
++                SystemClock.sleep(DIRECT_SETTLE_MS);
++            }
++            int status = createAudioPatch();
++            if (status != AudioManager.SUCCESS || mAudioPatch == null) {
++                Log.e(TAG, "startDirectAudio, no hardware patch, status: " + status);
++            }
++        }
++    }
++
++    /**
++     * Leave the FM route and enter it again, once the receiver is on and unmuted.
++     * The first entry right after power up can stay silent without any error;
++     * entering again with the radio already playing did not.
++     */
++    private synchronized void reenterDirectAudio() {
++        if (mAudioPatch == null || !SystemProperties.getBoolean("persist.sys.fm.reenter", true)) {
++            return;
++        }
++        SystemClock.sleep(DIRECT_SETTLE_MS);
++        mAudioManager.setParameters("fm_volume=0"); // the HAL leaves the FM route
++        SystemClock.sleep(DIRECT_SETTLE_MS);
++        updateDirectAudio(); // and comes back with the current volume
++    }
++
++    /**
++     * Loop silence while the hardware patch is active, so that the mixer does not go
++     * to standby and close the DSP session that keeps the output path powered.
++     */
++    private synchronized void startSilentTrack() {
++        if (mSilentTrack != null) {
++            return;
++        }
++        // Same rate as the mixer: no resampling
++        int rate = AudioTrack.getNativeOutputSampleRate(AudioManager.STREAM_MUSIC);
++        int frames = rate / 2;
++        byte[] silence = new byte[frames * 4]; // 16 bit stereo
++        AudioTrack track = new AudioTrack(AudioManager.STREAM_MUSIC, rate,
++                CHANNEL_CONFIG, AUDIO_FORMAT, silence.length, AudioTrack.MODE_STATIC);
++        if (track.write(silence, 0, silence.length) != silence.length
++                || track.setLoopPoints(0, frames, -1) != AudioTrack.SUCCESS) {
++            Log.e(TAG, "startSilentTrack failed");
++            track.release();
++            return;
++        }
++        track.play();
++        mSilentTrack = track;
++    }
++
++    private synchronized void stopSilentTrack() {
++        if (mSilentTrack != null) {
++            mSilentTrack.release();
++            mSilentTrack = null;
++        }
+     }
+ 
+     /**
+@@ -447,6 +555,11 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+     private Thread mRenderThread = null;
+     private AudioRecord mAudioRecord = null;
+     private AudioTrack mAudioTrack = null;
++    // Full scale of the "fm_volume" parameter of the audio HAL
++    private static final int DIRECT_VOLUME_MAX = 15;
++    private static final int DIRECT_SETTLE_MS = 400;
++    private boolean mDirectOnly = false;
++    private AudioTrack mSilentTrack = null;
+     private static final int SAMPLE_RATE = 44100;
+     private static final int CHANNEL_CONFIG = AudioFormat.CHANNEL_CONFIGURATION_STEREO;
+     private static final int AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT;
+@@ -664,12 +777,16 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+         if (mIsSpeakerUsed != isSpeakerPhoneOn()) {
+             setForceUse(mIsSpeakerUsed);
+         }
++        final boolean firstEntry = mAudioPatch == null;
+         if (mRecordState != FmRecorder.STATE_PLAYBACK) {
+             enableFmAudio(true);
+         }
+ 
+         setRds(true);
+         setMute(false);
++        if (firstEntry && isDirectOnly()) {
++            reenterDirectAudio();
++        }
+ 
+         return (mPowerStatus == POWER_UP);
+     }
+@@ -1117,6 +1234,11 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+     }
+ 
+     private void startRecording() {
++        if (isDirectOnly()) {
++            Log.w(TAG, "startRecording, the audio HAL cannot capture the tuner");
++            onRecorderError(FmRecorder.ERROR_RECORDER_INTERNAL);
++            return;
++        }
+         sRecordingSdcard = FmUtils.getDefaultStoragePath();
+         if (sRecordingSdcard == null || sRecordingSdcard.isEmpty()) {
+             Log.d(TAG, "startRecording, may be no sdcard");
+@@ -1322,6 +1444,7 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+                 SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT, RECORD_BUF_SIZE);
+         mAudioTrack = new AudioTrack(AudioManager.STREAM_MUSIC,
+                 SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT, RECORD_BUF_SIZE, AudioTrack.MODE_STREAM);
++        mDirectOnly = mAudioRecord.getState() != AudioRecord.STATE_INITIALIZED;
+     }
+ 
+     private synchronized int createAudioPatch() {
+@@ -1390,6 +1513,11 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+                 return;
+             }
+ 
++            if (isDirectOnly()) {
++                // The HAL moves the hardware patch along with the output device.
++                return;
++            }
++
+             if (mAudioPatch != null) {
+                 ArrayList<AudioPatch> patches = new ArrayList<AudioPatch>();
+                 mAudioManager.listAudioPatches(patches);
+@@ -1448,6 +1576,9 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+         filter.addAction(Intent.ACTION_SCREEN_ON);
+         filter.addAction(Intent.ACTION_SCREEN_OFF);
+         filter.addAction(Intent.ACTION_HEADSET_PLUG);
++        filter.addAction(AudioManager.VOLUME_CHANGED_ACTION);
++        filter.addAction(AudioManager.STREAM_MUTE_CHANGED_ACTION);
++        filter.addAction(AudioManager.STREAM_DEVICES_CHANGED_ACTION);
+         mBroadcastReceiver = new FmServiceBroadcastReceiver();
+         registerReceiver(mBroadcastReceiver, filter);
+     }
+@@ -1477,6 +1608,7 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+         stopRender();
+         exitRenderThread();
+         releaseAudioPatch();
++        stopSilentTrack();
+         unregisterAudioPortUpdateListener();
+         super.onDestroy();
+     }
+@@ -1687,15 +1819,24 @@ public class FmService extends Service implements FmRecorder.OnRecorderStateChan
+                 return;
+             }
+ 
++            if (isDirectOnly()) {
++                startDirectAudio();
++                return;
++            }
+             startAudioTrack();
+             startPatchOrRender();
+         } else {
+             releaseAudioPatch();
++            stopSilentTrack();
+             stopRender();
+         }
+     }
+ 
+     private void startPatchOrRender() {
++        if (isDirectOnly()) {
++            startDirectAudio();
++            return;
++        }
+         ArrayList<AudioPatch> patches = new ArrayList<AudioPatch>();
+         mAudioManager.listAudioPatches(patches);
+         if (mAudioPatch == null) {
