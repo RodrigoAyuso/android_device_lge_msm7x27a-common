@@ -37,6 +37,9 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
 - frameworks_base/0002-view-free-gpu-resources-earlier-on-low-ram.patch: with
   ro.config.low_ram=true, background apps give their GPU memory back at
   TRIM_MEMORY_MODERATE, although persist.sys.force_highendgfx is set.
+- frameworks_base/0003-pm-compile-small-apps-when-installed.patch: with
+  pm.dexopt.install-small-mb set, smaller apps are compiled at installation
+  instead of being interpreted until the device charges idle.
 
 ART provenance: upstream commit
 [96e640c1909d21081a2c342d160ed65ba536dae0](https://github.com/LineageOS/android_art/commit/96e640c1909d21081a2c342d160ed65ba536dae0),

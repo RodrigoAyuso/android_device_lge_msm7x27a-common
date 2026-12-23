@@ -275,6 +275,10 @@ PRODUCT_PROPERTY_OVERRIDES += \
     dalvik.vm.dex2oat-threads=1 \
     dalvik.vm.boot-dex2oat-threads=1
 
+# Compile apps up to this size when they are installed. Interpreting them takes CPU
+# time that video and games need. Larger ones still wait for the background job.
+PRODUCT_PROPERTY_OVERRIDES += pm.dexopt.install-small-mb=30
+
 # Keep fewer idle processes: with about 414 MB of RAM the default of 32 (16 of
 # them empty) fills zRAM and leaves the foreground app thrashing its file pages.
 PRODUCT_PROPERTY_OVERRIDES += \

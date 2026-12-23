@@ -1,0 +1,69 @@
+Subject: [PATCH] pm: compile small apps when they are installed
+
+On a single slow core, interpreting an app can take the CPU time that video needs.
+Only with pm.dexopt.install-small-mb; larger APKs keep pm.dexopt.install.
+
+---
+diff --git a/services/core/java/com/android/server/pm/PackageManagerService.java b/services/core/java/com/android/server/pm/PackageManagerService.java
+index 8920ca3ea50..28907a3d887 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerService.java
++++ b/services/core/java/com/android/server/pm/PackageManagerService.java
+@@ -15512,7 +15512,8 @@ public class PackageManagerService extends IPackageManager.Stub {
+             // Also, don't fail application installs if the dexopt step fails.
+             mPackageDexOptimizer.performDexOpt(pkg, pkg.usesLibraryFiles,
+                     null /* instructionSets */, false /* checkProfiles */,
+-                    getCompilerFilterForReason(REASON_INSTALL),
++                    PackageManagerServiceCompilerMapping.getInstallCompilerFilter(
++                            pkg.getAllCodePathsExcludingResourceOnly()),
+                     getOrCreateCompilerPackageStats(pkg));
+             Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
+ 
+diff --git a/services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java b/services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java
+index 8a3f48efb50..8b9e0ec69f7 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java
++++ b/services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java
+@@ -16,10 +16,14 @@
+ 
+ package com.android.server.pm;
+ 
++import android.os.Environment;
+ import android.os.SystemProperties;
+ 
+ import dalvik.system.DexFile;
+ 
++import java.io.File;
++import java.util.List;
++
+ /**
+  * Manage (retrieve) mappings from compilation reason to compilation filter.
+  */
+@@ -106,6 +110,29 @@ class PackageManagerServiceCompilerMapping {
+         return getAndCheckValidity(reason);
+     }
+ 
++    /**
++     * Return the compiler filter for an installation of these APKs.
++     *
++     * Interpreting is expensive on slow devices, and background compilation only comes when
++     * they charge idle. If pm.dexopt.install-small-mb is set, APKs up to that size together
++     * are compiled right away, as long as there is enough free space.
++     */
++    static String getInstallCompilerFilter(List<String> codePaths) {
++        final long maxMb = SystemProperties.getInt("pm.dexopt.install-small-mb", 0);
++        if (maxMb > 0) {
++            long size = 0;
++            for (String path : codePaths) {
++                size += new File(path).length();
++            }
++            final long mb = 1024 * 1024;
++            if (size <= maxMb * mb
++                    && Environment.getDataDirectory().getUsableSpace() > 250 * mb + 5 * size) {
++                return getFullCompilerFilter();
++            }
++        }
++        return getCompilerFilterForReason(PackageManagerService.REASON_INSTALL);
++    }
++
+     /**
+      * Return the compiler filter for "full" compilation.
+      *
