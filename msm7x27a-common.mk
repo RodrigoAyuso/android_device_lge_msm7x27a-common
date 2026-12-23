@@ -289,6 +289,16 @@ PRODUCT_PROPERTY_OVERRIDES += \
     af.resampler.quality=5
 endif
 
+# Let the display processor copy (and turn) simple frames instead of the GPU.
+# Anything it cannot do, and any error, falls back to GLES. Flip pages with
+# FBIOPAN_DISPLAY, which does not set the whole mode again on every frame.
+# V1 and Vee3 have the same 240x320 display setup.
+ifneq ($(filter cm_v1 cm_vee3 lineage_v1 lineage_vee3,$(TARGET_PRODUCT)),)
+PRODUCT_PROPERTY_OVERRIDES += \
+    debug.hwc.mdp303=4 \
+    debug.vee3.pan=1
+endif
+
 # For applications to determine if they should turn off specific memory-intensive
 # features that work poorly on low-memory devices.
 PRODUCT_PROPERTY_OVERRIDES += \
