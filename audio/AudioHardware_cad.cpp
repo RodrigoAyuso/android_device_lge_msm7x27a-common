@@ -1033,6 +1033,21 @@ static int fmSequence()
 static const useconds_t kFmPreRouteUs = 50000;  // As in the stock HAL.
 static const useconds_t kFmSettleUs = 150000;
 
+// The FM route was validated with the PCM session (silence, from the FM app) at
+// 48 kHz, the rate of the codec. So FM keeps that rate although the mixer runs at
+// 44.1 kHz: a notification during FM sounds slightly higher. The session is opened
+// before the patch, right around the first fm_volume, hence the grace time.
+// debug.vee3.fm.rate=44100 keeps the normal rate, for comparison.
+static uint32_t sFmPcmRate = 48000;
+static nsecs_t sFmPcmGraceEnd = 0;
+
+static uint32_t fmPcmRate(uint32_t normal)
+{
+    if (sFmPatchWanted || (sFmPcmGraceEnd != 0 && systemTime() < sFmPcmGraceEnd))
+        return sFmPcmRate;
+    return normal;
+}
+
 // Gain in use, to skip redundant volume calls.
 static uint32_t sFmGain = 0;
 
@@ -1153,6 +1168,7 @@ int AudioHardware::releaseAudioPatch(audio_patch_handle_t handle)
     {
         Mutex::Autolock lock(mLock);
         sFmPatchWanted = false;
+        sFmPcmGraceEnd = 0;
         restore = mFmPatchFd >= 0;
         stopFmPatch_l();
     }
@@ -1177,6 +1193,12 @@ void AudioHardware::setFmParameters(AudioParameter &param)
             sFmSpeaker = speaker == "on";
         if (hasVolume)
             sFmVolume = volume < 0 ? 0 : (volume > 15 ? 15 : volume);
+        if (!sFmPatchWanted) { // FM is starting
+            char value[PROPERTY_VALUE_MAX];
+            property_get("debug.vee3.fm.rate", value, "48000");
+            sFmPcmRate = atoi(value) == 44100 ? 44100 : 48000;
+            sFmPcmGraceEnd = systemTime() + seconds_to_nanoseconds(3);
+        }
         ALOGI("FM73: volume=%d speaker=%d active=%d", sFmVolume, sFmSpeaker,
               mFmPatchFd >= 0);
         if (sFmVolume > 0 && mFmPatchFd >= 0 && fmGain(sFmPatchAnalog) != sFmGain) {
@@ -1583,6 +1605,9 @@ AudioHardware::AudioStreamInMSM72xx *AudioHardware::getActiveInput_l()
 AudioHardware::AudioStreamOutMSM72xx::AudioStreamOutMSM72xx():
     mHardware(0), mFd(-1), mStartCount(0), mRetryCount(0), mStandby(true),
     mDevices(0)
+#ifdef VEE3_FM_DIRECT
+    , mPcmRate(0)
+#endif
 {
 }
 
@@ -1633,6 +1658,11 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void *buffer,
     size_t count = bytes;
     const uint8_t *p = static_cast<const uint8_t*>(buffer);
 
+#ifdef VEE3_FM_DIRECT
+    const uint32_t pcmRate = fmPcmRate(sampleRate());
+    if (!mStandby && pcmRate != mPcmRate)
+        standby(); // open again at the other rate
+#endif
     if (mStandby) {
         // open driver
         ALOGV("open driver");
@@ -1654,7 +1684,11 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void *buffer,
 
         ALOGV("set config");
         config.channel_count = AudioSystem::popCount(channels());
+#ifdef VEE3_FM_DIRECT
+        config.sample_rate = mPcmRate = pcmRate;
+#else
         config.sample_rate = sampleRate();
+#endif
         config.buffer_size = bufferSize();
         config.buffer_count = AUDIO_HW_NUM_OUT_BUF;
         config.type = CODEC_TYPE_PCM;
@@ -1673,8 +1707,8 @@ ssize_t AudioHardware::AudioStreamOutMSM72xx::write(const void *buffer,
         mStartCount = AUDIO_HW_NUM_OUT_BUF;
         mStandby = false;
 #ifdef VEE3_FM_DIRECT
-        if (mHardware->mFmPatchFd >= 0)
-            ALOGI("FM73: PCM session opened");
+        if (mHardware->mFmPatchFd >= 0 || sFmPcmGraceEnd != 0)
+            ALOGI("FM73: PCM session opened at %u Hz", mPcmRate);
 #endif
     }
 

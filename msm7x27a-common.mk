@@ -274,6 +274,10 @@ ifneq ($(filter cm_v1 cm_vee3 lineage_v1 lineage_vee3,$(TARGET_PRODUCT)),)
 PRODUCT_PROPERTY_OVERRIDES += \
     dalvik.vm.dex2oat-threads=1 \
     dalvik.vm.boot-dex2oat-threads=1
+
+# Tracks at other rates (SoundPool pitch) still need resampling; use the cheap one.
+PRODUCT_PROPERTY_OVERRIDES += \
+    af.resampler.quality=5
 endif
 
 # For applications to determine if they should turn off specific memory-intensive

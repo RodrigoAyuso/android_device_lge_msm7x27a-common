@@ -278,9 +278,11 @@ private:
                                 int *pFormat,
                                 uint32_t *pChannels,
                                 uint32_t *pRate);
-        virtual uint32_t    sampleRate() const { return 48000; }
+        // As in the stock HAL default. Nearly all content is 44.1 kHz, and at
+        // 48 kHz AudioFlinger resamples every track on the only CPU core.
+        virtual uint32_t    sampleRate() const { return 44100; }
         // must be 32-bit aligned
-        virtual size_t      bufferSize() const { return 5248; }
+        virtual size_t      bufferSize() const { return 4800; }
         virtual uint32_t    channels() const { return AUDIO_CHANNEL_OUT_STEREO; }
         virtual int         format() const { return AUDIO_FORMAT_PCM_16_BIT; }
         virtual uint32_t    latency() const { return (1000*AUDIO_HW_NUM_OUT_BUF*(bufferSize()/frameSize()))/sampleRate()+AUDIO_HW_OUT_LATENCY_MS; }
@@ -302,6 +304,9 @@ private:
                 int         mRetryCount;
                 bool        mStandby;
                 uint32_t    mDevices;
+#ifdef VEE3_FM_DIRECT
+                uint32_t    mPcmRate;
+#endif
     };
 // ----------------------------------------------------------------------------
 
