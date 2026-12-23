@@ -1,0 +1,90 @@
+diff --git a/media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp b/media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp
+index be04e08b0..797812eb4 100644
+--- a/media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp
++++ b/media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp
+@@ -392,6 +392,13 @@ void SoftVorbis::onQueueFilled(OMX_U32 portIndex) {
+ 
+         int numFrames = 0;
+ 
++        // Packets are short (often 20 ms), and each returned buffer costs several
++        // messages and binder calls up to the audio track. So gather packets in the
++        // output buffer; nFilledLen tells how much it holds. It is 0 in a buffer
++        // that was just queued, and a flush clears it.
++        const size_t filledLen = outHeader->nFilledLen;
++        const size_t frameSize = sizeof(int16_t) * mVi->channels;
++
+         outHeader->nFlags = 0;
+         int err = vorbis_dsp_synthesis(mState, &pack, 1);
+         if (err != 0) {
+@@ -407,8 +414,9 @@ void SoftVorbis::onQueueFilled(OMX_U32 portIndex) {
+                 numSamplesPerBuffer = outHeader->nAllocLen / sizeof(int16_t);
+                 android_errorWriteLog(0x534e4554, "27833616");
+             }
++            numSamplesPerBuffer -= filledLen / sizeof(int16_t);
+             numFrames = vorbis_dsp_pcmout(
+-                    mState, (int16_t *)outHeader->pBuffer,
++                    mState, (int16_t *)(outHeader->pBuffer + filledLen),
+                     (numSamplesPerBuffer / mVi->channels));
+ 
+             if (numFrames < 0) {
+@@ -430,12 +438,14 @@ void SoftVorbis::onQueueFilled(OMX_U32 portIndex) {
+             mNumFramesLeftOnPage -= numFrames;
+         }
+ 
+-        outHeader->nFilledLen = numFrames * sizeof(int16_t) * mVi->channels;
++        outHeader->nFilledLen = filledLen + numFrames * frameSize;
+         outHeader->nOffset = 0;
+ 
+-        outHeader->nTimeStamp =
+-            mAnchorTimeUs
+-                + (mNumFramesOutput * 1000000ll) / mVi->rate;
++        if (filledLen == 0) {
++            outHeader->nTimeStamp =
++                mAnchorTimeUs
++                    + (mNumFramesOutput * 1000000ll) / mVi->rate;
++        }
+ 
+         mNumFramesOutput += numFrames;
+ 
+@@ -447,13 +457,22 @@ void SoftVorbis::onQueueFilled(OMX_U32 portIndex) {
+             inHeader = NULL;
+         }
+ 
++        ++mInputBufferCount;
++
++        // Keep the buffer while the largest packet still fits in it and the
++        // threshold is not reached. After the input ends, never hold anything.
++        if (!mSawInputEos
++                && outHeader->nFilledLen < kMaxFramesPerPacket * frameSize
++                && outHeader->nFilledLen + kMaxFramesPerPacket * frameSize
++                        <= outHeader->nAllocLen) {
++            continue;
++        }
++
+         outInfo->mOwnedByUs = false;
+         outQueue.erase(outQueue.begin());
+         outInfo = NULL;
+         notifyFillBufferDone(outHeader);
+         outHeader = NULL;
+-
+-        ++mInputBufferCount;
+     }
+ }
+ 
+diff --git a/media/libstagefright/codecs/vorbis/dec/SoftVorbis.h b/media/libstagefright/codecs/vorbis/dec/SoftVorbis.h
+index 30d137b21..1c414e8c4 100644
+--- a/media/libstagefright/codecs/vorbis/dec/SoftVorbis.h
++++ b/media/libstagefright/codecs/vorbis/dec/SoftVorbis.h
+@@ -48,7 +48,11 @@ protected:
+ private:
+     enum {
+         kNumBuffers = 4,
+-        kMaxNumSamplesPerBuffer = 8192 * 2
++        kMaxNumSamplesPerBuffer = 8192 * 2,
++
++        // Largest output of one packet (block size 8192), and also how much is
++        // gathered before an output buffer is returned.
++        kMaxFramesPerPacket = 4096
+     };
+ 
+     size_t mInputBufferCount;

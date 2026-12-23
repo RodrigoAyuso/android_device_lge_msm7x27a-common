@@ -1,0 +1,16 @@
+diff --git a/core/java/android/view/WindowManagerGlobal.java b/core/java/android/view/WindowManagerGlobal.java
+index 11734d31388..b0a6833a9fa 100644
+--- a/core/java/android/view/WindowManagerGlobal.java
++++ b/core/java/android/view/WindowManagerGlobal.java
+@@ -481,8 +481,10 @@ public final class WindowManagerGlobal {
+         if (trimLevel >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+             return true;
+         }
++        // Being short of RAM counts as well, even if high end graphics are forced.
+         if (trimLevel >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+-                && !ActivityManager.isHighEndGfx()) {
++                && (!ActivityManager.isHighEndGfx()
++                        || ActivityManager.isLowRamDeviceStatic())) {
+             return true;
+         }
+         return false;

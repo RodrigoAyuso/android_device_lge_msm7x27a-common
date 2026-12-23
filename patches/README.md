@@ -25,6 +25,18 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
   music volume) to the HAL and loops a silent track while FM plays, so that the
   PCM session stays open. Recording FM reports an error on such devices. After
   power up it enters the route twice (persist.sys.fm.reenter=false disables it).
+- frameworks_native/0001-libgui-skip-buffer-queue-self-checks-on-svelte.patch:
+  with MALLOC_SVELTE, userdebug builds no longer check the whole BufferQueue on
+  every buffer operation, as user builds do. No functional change.
+- frameworks_av/0001-softvorbis-gather-packets-in-output-buffers.patch: the
+  software Vorbis decoder returns up to about 90 ms of sound per buffer instead
+  of one buffer per packet, for fewer messages and binder calls. Same samples.
+- frameworks_base/0001-am-skip-costly-pss-sampling-on-low-ram.patch: with
+  ro.config.low_ram=true, ActivityManager no longer reads the PSS of the top and
+  the persistent processes, nor of the native ones. Only statistics used them.
+- frameworks_base/0002-view-free-gpu-resources-earlier-on-low-ram.patch: with
+  ro.config.low_ram=true, background apps give their GPU memory back at
+  TRIM_MEMORY_MODERATE, although persist.sys.force_highendgfx is set.
 
 ART provenance: upstream commit
 [96e640c1909d21081a2c342d160ed65ba536dae0](https://github.com/LineageOS/android_art/commit/96e640c1909d21081a2c342d160ed65ba536dae0),

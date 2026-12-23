@@ -17,13 +17,17 @@ if (( $# != 0 )); then
 fi
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 top="$(cd "$script_dir/../../.." && pwd)"
-projects=("system/bt" "art" "hardware/qcom/fm" "packages/apps/FMRadio")
-targets=("device/src/controller.c" "compiler/image_writer.cc" "libfm_jni/FmRadioController.cpp" "src/com/android/fmradio/FmService.java")
+projects=("system/bt" "art" "hardware/qcom/fm" "packages/apps/FMRadio" "frameworks/native" "frameworks/av" "frameworks/base" "frameworks/base")
+targets=("device/src/controller.c" "compiler/image_writer.cc" "libfm_jni/FmRadioController.cpp" "src/com/android/fmradio/FmService.java" "libs/gui/Android.mk" "media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp" "services/core/java/com/android/server/am/ActivityManagerService.java" "core/java/android/view/WindowManagerGlobal.java")
 patches=(
     "patches/system_bt/0001-bt-warn-if-controller-misses-read-encryption-key-size.patch"
     "patches/art/0001-fix-reflected-method-image-address.patch"
     "patches/hardware_qcom_fm/0001-fm-select-analog-audio-path.patch"
     "patches/apps_FMRadio/0001-fm-play-through-hardware-patch-only.patch"
+    "patches/frameworks_native/0001-libgui-skip-buffer-queue-self-checks-on-svelte.patch"
+    "patches/frameworks_av/0001-softvorbis-gather-packets-in-output-buffers.patch"
+    "patches/frameworks_base/0001-am-skip-costly-pss-sampling-on-low-ram.patch"
+    "patches/frameworks_base/0002-view-free-gpu-resources-earlier-on-low-ram.patch"
 )
 states=()
 

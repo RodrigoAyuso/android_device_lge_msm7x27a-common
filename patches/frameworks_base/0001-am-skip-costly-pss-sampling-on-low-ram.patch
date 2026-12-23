@@ -1,0 +1,51 @@
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index f019795f0bd..ebcf09948ed 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -2551,7 +2551,10 @@ public final class ActivityManagerService extends ActivityManagerNative
+                 synchronized (ActivityManagerService.this) {
+                     if (mFullPssPending) {
+                         mFullPssPending = false;
+-                        memInfo = new MemInfoReader();
++                        // The sweep over native processes only feeds statistics.
++                        if (!mPssLowRam || mTestPssMode) {
++                            memInfo = new MemInfoReader();
++                        }
+                     }
+                 }
+                 if (memInfo != null) {
+@@ -20473,10 +20476,24 @@ public final class ActivityManagerService extends ActivityManagerNative
+         }
+     }
+ 
++    /**
++     * Reading the PSS walks every mapping of a process, which takes long for a game on a
++     * slow CPU, just while it runs. No decision uses the PSS of persistent processes or
++     * of the top one, so on low RAM devices leave them out.
++     */
++    private boolean skipPssOf(int procState) {
++        return mPssLowRam && !mTestPssMode && procState <= ActivityManager.PROCESS_STATE_TOP;
++    }
++
++    private final boolean mPssLowRam = ActivityManager.isLowRamDeviceStatic();
++
+     /**
+      * Schedule PSS collection of a process.
+      */
+     void requestPssLocked(ProcessRecord proc, int procState) {
++        if (skipPssOf(procState)) {
++            return;
++        }
+         if (mPendingPssProcesses.contains(proc)) {
+             return;
+         }
+@@ -20506,7 +20523,8 @@ public final class ActivityManagerService extends ActivityManagerNative
+         for (int i = mLruProcesses.size() - 1; i >= 0; i--) {
+             ProcessRecord app = mLruProcesses.get(i);
+             if (app.thread == null
+-                    || app.curProcState == ActivityManager.PROCESS_STATE_NONEXISTENT) {
++                    || app.curProcState == ActivityManager.PROCESS_STATE_NONEXISTENT
++                    || skipPssOf(app.setProcState)) {
+                 continue;
+             }
+             if (memLowered || now > (app.lastStateTime+ProcessList.PSS_ALL_INTERVAL)) {

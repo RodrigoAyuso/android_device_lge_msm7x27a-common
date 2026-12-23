@@ -1,0 +1,15 @@
+diff --git a/libs/gui/Android.mk b/libs/gui/Android.mk
+index 0889aaf55..097eb14e3 100644
+--- a/libs/gui/Android.mk
++++ b/libs/gui/Android.mk
+@@ -36,7 +36,9 @@ LOCAL_CPPFLAGS += -Wno-gnu-zero-variadic-macro-arguments
+ # Don't warn about struct padding
+ LOCAL_CPPFLAGS += -Wno-padded
+ 
+-LOCAL_CPPFLAGS += -DDEBUG_ONLY_CODE=$(if $(filter userdebug eng,$(TARGET_BUILD_VARIANT)),1,0)
++# Low RAM devices are slow enough to notice the BufferQueue self-checks that
++# userdebug builds run on every buffer.
++LOCAL_CPPFLAGS += -DDEBUG_ONLY_CODE=$(if $(filter true,$(MALLOC_SVELTE)),0,$(if $(filter userdebug eng,$(TARGET_BUILD_VARIANT)),1,0))
+ 
+ LOCAL_SRC_FILES := \
+ 	IGraphicBufferConsumer.cpp \
