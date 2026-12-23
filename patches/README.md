@@ -40,6 +40,8 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
 - frameworks_base/0003-pm-compile-small-apps-when-installed.patch: with
   pm.dexopt.install-small-mb set, smaller apps are compiled at installation
   instead of being interpreted until the device charges idle.
+- frameworks_base/0004-bluetooth-turn-on-without-le.patch: without LE nothing took
+  the adapter from BLE_ON to ON, so Bluetooth had to be turned on twice.
 - frameworks_av/0002-softavcdec-relief-on-slow-single-core.patch: when the
   software H.264 decoder of a single-core device is too slow, drops deblocking,
   then disposable frames, instead of freezing until the next key frame.

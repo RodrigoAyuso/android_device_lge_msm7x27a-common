@@ -1,0 +1,22 @@
+Subject: [PATCH] bluetooth: finish turning on when the device has no LE
+
+The adapter waits in BLE_ON until the GATT service connects, but that service is
+only bound on devices with FEATURE_BLUETOOTH_LE. Without it, Bluetooth stayed off
+until it was asked to turn on a second time.
+
+---
+diff --git a/services/core/java/com/android/server/BluetoothManagerService.java b/services/core/java/com/android/server/BluetoothManagerService.java
+index c264039e8bc..d99ba2479a1 100644
+--- a/services/core/java/com/android/server/BluetoothManagerService.java
++++ b/services/core/java/com/android/server/BluetoothManagerService.java
+@@ -1838,6 +1838,10 @@ class BluetoothManagerService extends IBluetoothManager.Stub {
+                                                     PackageManager.FEATURE_BLUETOOTH_LE)) {
+                         Intent i = new Intent(IBluetoothGatt.class.getName());
+                         doBind(i, mConnection, Context.BIND_AUTO_CREATE | Context.BIND_IMPORTANT, UserHandle.CURRENT);
++                    } else {
++                        // No GATT service will ever connect without LE: go on to
++                        // STATE_ON now, or Bluetooth stays off until asked again.
++                        onBluetoothGattServiceUp();
+                     }
+                 }
+                 sendBleStateChanged(prevState, newState);
