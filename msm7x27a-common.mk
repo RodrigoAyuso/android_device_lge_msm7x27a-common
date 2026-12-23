@@ -297,6 +297,20 @@ ifneq ($(filter cm_v1 cm_vee3 lineage_v1 lineage_vee3,$(TARGET_PRODUCT)),)
 PRODUCT_PROPERTY_OVERRIDES += \
     debug.hwc.mdp303=4 \
     debug.vee3.pan=1
+
+# The HWUI defaults (24 MB of textures, 16 MB of layers and 1.5 MB of glyphs per
+# app) are for screens with at least five times the pixels. GPU memory cannot be
+# swapped out. A 14 MB texture cache still holds a whole 3 MP picture.
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.hwui.texture_cache_size=14 \
+    ro.hwui.layer_cache_size=4 \
+    ro.hwui.path_cache_size=2 \
+    ro.hwui.r_buffer_cache_size=1 \
+    ro.hwui.drop_shadow_cache_size=1 \
+    ro.hwui.text_small_cache_width=512 \
+    ro.hwui.text_small_cache_height=256 \
+    ro.hwui.text_large_cache_width=1024 \
+    ro.hwui.text_large_cache_height=256
 endif
 
 # For applications to determine if they should turn off specific memory-intensive
