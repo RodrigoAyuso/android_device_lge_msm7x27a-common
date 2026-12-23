@@ -40,6 +40,18 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
 - frameworks_base/0003-pm-compile-small-apps-when-installed.patch: with
   pm.dexopt.install-small-mb set, smaller apps are compiled at installation
   instead of being interpreted until the device charges idle.
+- frameworks_av/0002-softavcdec-relief-on-slow-single-core.patch: when the
+  software H.264 decoder of a single-core device is too slow, drops deblocking,
+  then disposable frames, instead of freezing until the next key frame.
+- frameworks_av/0003-softvpx-decode-vp9-with-ffvp9.patch: VP9 with the decoder in
+  ../ffvp9 instead of libvpx, with shortcuts for a single core, and pictures
+  halved in the decoder when the screen can not show more.
+- frameworks_av/0004-stagefright-software-video-encoder-by-type.patch: screen
+  capture gets the software video encoder, as those of the chip only take camera
+  buffers. The camera recorder still uses the chip.
+- external_libavc/0001-decoder-honour-disabled-deblocking-with-one-core.patch:
+  with one core libavc still filtered pictures, with stale values, when
+  deblocking was off. frameworks_av/0002 depends on it.
 
 ART provenance: upstream commit
 [96e640c1909d21081a2c342d160ed65ba536dae0](https://github.com/LineageOS/android_art/commit/96e640c1909d21081a2c342d160ed65ba536dae0),

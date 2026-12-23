@@ -1,0 +1,46 @@
+Subject: [PATCH] stagefright: prefer the software video encoder when asked by type
+
+scrcpy and screenrecord create an encoder for a type and feed it from a surface.
+The encoders of MSM7x27A only take camera buffers and fail then.
+
+---
+diff --git a/media/libstagefright/ACodec.cpp b/media/libstagefright/ACodec.cpp
+index a11494d63..283689a7f 100644
+--- a/media/libstagefright/ACodec.cpp
++++ b/media/libstagefright/ACodec.cpp
+@@ -6815,10 +6815,19 @@ bool ACodec::UninitializedState::onAllocateComponent(const sp<AMessage> &msg) {
+             encoder = false;
+         }
+ 
++        uint32_t flags = 0;
++#ifdef MSM7X27A_SOFTWARE_ENCODER_BY_TYPE
++        // The encoders of this chip only take camera buffers. Those who ask for a
++        // type instead of a component mostly capture the screen. The camera
++        // recorder goes by name, so it still gets the chip.
++        if (encoder && mime.startsWithIgnoreCase("video/")) {
++            flags |= MediaCodecList::kPreferSoftwareCodecs;
++        }
++#endif
+         MediaCodecList::findMatchingCodecs(
+                 mime.c_str(),
+                 encoder, // createEncoder
+-                0,       // flags
++                flags,
+                 &matchingCodecs);
+     }
+ 
+diff --git a/media/libstagefright/Android.mk b/media/libstagefright/Android.mk
+index e708f68ae..b6c39a3a2 100644
+--- a/media/libstagefright/Android.mk
++++ b/media/libstagefright/Android.mk
+@@ -193,6 +193,10 @@ LOCAL_C_INCLUDES += $(TOP)/external/stagefright-plugins/include
+ 
+ #LOCAL_CFLAGS += -DLOG_NDEBUG=0
+ 
++ifeq ($(TARGET_BOARD_PLATFORM),msm7x27a)
++LOCAL_CFLAGS += -DMSM7X27A_SOFTWARE_ENCODER_BY_TYPE
++endif
++
+ ifeq ($(BOARD_USE_SAMSUNG_COLORFORMAT), true)
+ LOCAL_CFLAGS += -DUSE_SAMSUNG_COLORFORMAT
+ 

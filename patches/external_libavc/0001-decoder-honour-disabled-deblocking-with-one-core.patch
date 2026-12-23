@@ -1,0 +1,33 @@
+Subject: [PATCH] decoder: honour disabled deblocking with a single core
+
+With one core, deblocking runs per group of macroblocks. That path ignored
+u4_app_disable_deblk_frm, while the boundary strengths were no longer computed:
+the picture was filtered with stale values, which was slower and looked worse.
+
+---
+diff --git a/decoder/ih264d_process_pslice.c b/decoder/ih264d_process_pslice.c
+index efda5cf..b553bf9 100644
+--- a/decoder/ih264d_process_pslice.c
++++ b/decoder/ih264d_process_pslice.c
+@@ -445,7 +445,7 @@ WORD32 ih264d_decode_recon_tfr_nmb(dec_struct_t * ps_dec,
+     }
+ 
+     /*N MB deblocking*/
+-    if(ps_dec->u4_nmb_deblk == 1)
++    if(ps_dec->u4_nmb_deblk == 1 && ps_dec->u4_app_disable_deblk_frm == 0)
+     {
+ 
+         UWORD32 u4_cur_mb, u4_right_mb;
+diff --git a/decoder/ih264d_thread_parse_decode.c b/decoder/ih264d_thread_parse_decode.c
+index 131c808..957eec6 100644
+--- a/decoder/ih264d_thread_parse_decode.c
++++ b/decoder/ih264d_thread_parse_decode.c
+@@ -391,7 +391,7 @@ WORD32 ih264d_decode_recon_tfr_nmb_thread(dec_struct_t * ps_dec,
+      }
+ 
+     /*N MB deblocking*/
+-    if(ps_dec->u4_nmb_deblk == 1)
++    if(ps_dec->u4_nmb_deblk == 1 && ps_dec->u4_app_disable_deblk_frm == 0)
+     {
+         UWORD32 u4_wd_y, u4_wd_uv;
+         tfr_ctxt_t *ps_tfr_cxt = &(ps_dec->s_tran_addrecon);

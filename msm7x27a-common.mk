@@ -298,6 +298,9 @@ PRODUCT_PROPERTY_OVERRIDES += \
     debug.hwc.mdp303=4 \
     debug.vee3.pan=1
 
+# Larger side of the screen, for the VP9 decoder (see ffvp9/README.md)
+PRODUCT_PROPERTY_OVERRIDES += media.vp9dec.screen=320
+
 # The HWUI defaults (24 MB of textures, 16 MB of layers and 1.5 MB of glyphs per
 # app) are for screens with at least five times the pixels. GPU memory cannot be
 # swapped out. A 14 MB texture cache still holds a whole 3 MP picture.

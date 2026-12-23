@@ -1,0 +1,263 @@
+Subject: [PATCH] softavcdec: give up detail and disposable frames when too slow
+
+A single Cortex-A5 cannot decode 480p in real time. The player then falls more
+than half a second behind and freezes until the next key frame. When decoding is
+the reason for being late, drop deblocking first, then frames that no other frame
+refers to, and go back when there is time to spare. Single-core devices only.
+media.avcdec.relief (0 to 4) fixes the level for tests. This needs the libavc
+patch in external_libavc.
+
+---
+diff --git a/media/libstagefright/codecs/avcdec/Android.mk b/media/libstagefright/codecs/avcdec/Android.mk
+index ef0dbfd20..19106fde1 100644
+--- a/media/libstagefright/codecs/avcdec/Android.mk
++++ b/media/libstagefright/codecs/avcdec/Android.mk
+@@ -18,6 +18,7 @@ LOCAL_SHARED_LIBRARIES  := libstagefright
+ LOCAL_SHARED_LIBRARIES  += libstagefright_omx
+ LOCAL_SHARED_LIBRARIES  += libstagefright_foundation
+ LOCAL_SHARED_LIBRARIES  += libutils
++LOCAL_SHARED_LIBRARIES  += libcutils
+ LOCAL_SHARED_LIBRARIES  += liblog
+ 
+ LOCAL_CLANG := true
+diff --git a/media/libstagefright/codecs/avcdec/SoftAVCDec.cpp b/media/libstagefright/codecs/avcdec/SoftAVCDec.cpp
+index 43ef4a455..b0757512b 100644
+--- a/media/libstagefright/codecs/avcdec/SoftAVCDec.cpp
++++ b/media/libstagefright/codecs/avcdec/SoftAVCDec.cpp
+@@ -24,6 +24,7 @@
+ #include "ih264d.h"
+ #include "SoftAVCDec.h"
+ 
++#include <cutils/properties.h>
+ #include <media/stagefright/foundation/ADebug.h>
+ #include <media/stagefright/MediaDefs.h>
+ #include <OMX_VideoExt.h>
+@@ -120,7 +121,16 @@ SoftAVC::SoftAVC(
+       mIvColorFormat(IV_YUV_420P),
+       mChangingResolution(false),
+       mSignalledError(false),
+-      mStride(mWidth){
++      mStride(mWidth),
++      mReliefAuto(false),
++      mRelief(kReliefNone),
++      mReliefSkipNext(false),
++      mReliefBusyUs(0),
++      mReliefIdleUs(0),
++      mReliefPtsUs(-1),
++      mReliefPtsStartUs(-1),
++      mReliefCalm(0),
++      mReliefCalmNeeded(5) {
+     initPorts(
+             1 /* numMinInputBuffers */, kNumBuffers, INPUT_BUF_SIZE,
+             1 /* numMinOutputBuffers */, kNumBuffers, CODEC_MIME_TYPE);
+@@ -245,10 +255,136 @@ status_t SoftAVC::resetDecoder() {
+     /* Set number of cores/threads to be used by the codec */
+     setNumCores();
+ 
++    /* The reset also cleared this */
++    setRelief(mReliefAuto ? kReliefNone : mRelief);
++    mReliefPtsUs = -1;
++
+     mStride = 0;
+     return OK;
+ }
+ 
++// The latest timestamp and the clock are compared over this time. Shorter windows
++// suffer from the difference between decoding and display order.
++static const int64_t kReliefWindowUs = 2000000ll;
++
++// Players that are late jump to the next key frame. Such a jump is not decoded time.
++static const int64_t kReliefMaxStepUs = 300000ll;
++
++void SoftAVC::initRelief() {
++    char value[PROPERTY_VALUE_MAX];
++    property_get("media.avcdec.relief", value, "auto");  // auto, or 0 to 4
++    const bool fixed = value[0] >= '0' && value[0] <= '4' && value[1] == '\0';
++
++    mReliefAuto = !fixed && mNumCores == 1;
++    mReliefCalmNeeded = 5;
++    mReliefCalm = 0;
++    mReliefPtsStartUs = mReliefPtsUs = -1;
++    resetReliefWindow();
++    setRelief(fixed ? value[0] - '0' : kReliefNone);
++}
++
++void SoftAVC::resetReliefWindow() {
++    mReliefBusyUs = 0;
++    mReliefIdleUs = 0;
++    mReliefPtsStartUs = mReliefPtsUs;
++}
++
++void SoftAVC::setRelief(int32_t level) {
++    ih264d_ctl_degrade_ip_t s_ip;
++    ih264d_ctl_degrade_op_t s_op;
++
++    mRelief = level;
++    mReliefSkipNext = false;
++
++    s_ip.u4_size = sizeof(s_ip);
++    s_ip.e_cmd = IVD_CMD_VIDEO_CTL;
++    s_ip.e_sub_cmd = (IVD_CONTROL_API_COMMAND_TYPE_T)IH264D_CMD_CTL_DEGRADE;
++    s_ip.i4_degrade_pics = level == kReliefNone ? 0 : level == kReliefNonRef ? 1 : 3;
++    s_ip.i4_nondegrade_interval = 0;
++    s_ip.i4_degrade_type = level == kReliefNone ? 0 : 1 << 1;  // no deblocking
++    s_op.u4_size = sizeof(s_op);
++    if (IV_SUCCESS != ivdec_api_function(mCodecCtx, (void *)&s_ip, (void *)&s_op)) {
++        ALOGW("Could not set relief %d: 0x%x", level, s_op.u4_error_code);
++    }
++}
++
++void SoftAVC::updateRelief(int64_t busyUs, int64_t idleUs, int64_t ptsUs) {
++    if (!mReliefAuto) {
++        return;
++    }
++    if (busyUs < 0 || idleUs < 0) {  // the clock was set
++        resetReliefWindow();
++        return;
++    }
++    if (mReliefPtsUs < 0 || ptsUs < mReliefPtsStartUs - 1000000ll) {  // first frame, or a seek
++        if (mReliefPtsUs < 0 && mRelief == kReliefNone
++                && outputBufferWidth() * outputBufferHeight() > 640 * 360) {
++            setRelief(kReliefNonKey);  // more than one slow core can take
++        }
++        mReliefPtsUs = ptsUs;
++        resetReliefWindow();
++        return;
++    }
++    if (ptsUs > mReliefPtsUs) {
++        if (ptsUs - mReliefPtsUs > kReliefMaxStepUs) {
++            mReliefPtsStartUs += ptsUs - mReliefPtsUs;
++        }
++        mReliefPtsUs = ptsUs;
++    }
++    mReliefBusyUs += busyUs;
++    mReliefIdleUs += idleUs;
++    const int64_t wallUs = mReliefBusyUs + mReliefIdleUs;
++    if (wallUs < kReliefWindowUs) {
++        return;
++    }
++
++    const int64_t load = mReliefBusyUs * 100 / wallUs;
++    // A pause or a slow network makes the video fall behind as well, but then the
++    // decoder has little to do.
++    const int64_t pace = (mReliefPtsUs - mReliefPtsStartUs) * 100 / wallUs;
++    const bool behind = pace < 90;
++    resetReliefWindow();
++
++    if (behind && load > 65) {
++        if (mReliefCalm < 0 && mReliefCalmNeeded < 32) {
++            mReliefCalmNeeded *= 2;  // the last step back was too early
++        }
++        mReliefCalm = 0;
++        if (mRelief < kReliefSkipAll) {
++            setRelief(pace < 75 && mRelief + 2 <= kReliefSkipAll ? mRelief + 2 : mRelief + 1);
++            ALOGI("Behind (pace %lld%%, load %lld%%), relief %d",
++                    (long long)pace, (long long)load, mRelief);
++        }
++    } else if (!behind && load < 45 && mRelief > kReliefNone) {
++        if (++mReliefCalm >= mReliefCalmNeeded) {
++            mReliefCalm = -1;
++            setRelief(mRelief - 1);
++            ALOGI("Time to spare (load %lld%%), relief %d", (long long)load, mRelief);
++        }
++    } else if (mReliefCalm > 0) {
++        mReliefCalm = 0;
++    }
++}
++
++// Whether no other picture is predicted from the one in this buffer. All slices of
++// a picture agree on that, so the first one tells.
++bool SoftAVC::isDisposable(const uint8_t *data, size_t size) {
++    for (size_t i = 0; i + 3 < size; ++i) {
++        if (data[i] != 0 || data[i + 1] != 0 || data[i + 2] != 1) {
++            continue;
++        }
++        const uint8_t type = data[i + 3] & 0x1f;
++        if (type >= 1 && type <= 5) {
++            return type == 1 && (data[i + 3] & 0x60) == 0;
++        }
++        if (type == 7 || type == 8) {
++            return false;  // keep parameter sets
++        }
++        i += 3;
++    }
++    return false;
++}
++
+ status_t SoftAVC::setNumCores() {
+     ivdext_ctl_set_num_cores_ip_t s_set_cores_ip;
+     ivdext_ctl_set_num_cores_op_t s_set_cores_op;
+@@ -343,6 +479,8 @@ status_t SoftAVC::initDecoder() {
+     /* Get codec version */
+     logVersion();
+ 
++    initRelief();
++
+     mFlushNeeded = false;
+     return OK;
+ }
+@@ -589,6 +727,17 @@ void SoftAVC::onQueueFilled(OMX_U32 portIndex) {
+             }
+         }
+ 
++        if (inHeader != NULL && mRelief >= kReliefSkipHalf && !mReceivedEOS
++                && isDisposable(inHeader->pBuffer + inHeader->nOffset, inHeader->nFilledLen)) {
++            mReliefSkipNext = !mReliefSkipNext;
++            if (mReliefSkipNext || mRelief == kReliefSkipAll) {
++                inQueue.erase(inQueue.begin());
++                inInfo->mOwnedByUs = false;
++                notifyEmptyBufferDone(inHeader);
++                continue;
++            }
++        }
++
+         /* Get a free slot in timestamp array to hold input timestamp */
+         {
+             size_t i;
+@@ -660,6 +809,9 @@ void SoftAVC::onQueueFilled(OMX_U32 portIndex) {
+             if (s_dec_op.u4_frame_decoded_flag && !mFlushNeeded) {
+                 mFlushNeeded = true;
+             }
++            if (inHeader != NULL) {
++                updateRelief(timeTaken, timeDelay, inHeader->nTimeStamp);
++            }
+ 
+             if ((inHeader != NULL) && (1 != s_dec_op.u4_frame_decoded_flag)) {
+                 /* If the input did not contain picture data, then ignore
+diff --git a/media/libstagefright/codecs/avcdec/SoftAVCDec.h b/media/libstagefright/codecs/avcdec/SoftAVCDec.h
+index 154ca3839..1f61eb8cb 100644
+--- a/media/libstagefright/codecs/avcdec/SoftAVCDec.h
++++ b/media/libstagefright/codecs/avcdec/SoftAVCDec.h
+@@ -100,6 +100,32 @@ private:
+     bool mSignalledError;
+     size_t mStride;
+ 
++    // Relief: with a single core, decoding can take longer than the video lasts.
++    // Then give up detail and, at last, frames that no other frame needs, so that
++    // the picture keeps up with the sound.
++    enum {
++        kReliefNone,          // decode everything
++        kReliefNonRef,        // no deblocking in disposable frames
++        kReliefNonKey,        // no deblocking in all but I frames
++        kReliefSkipHalf,      // also skip every other disposable frame
++        kReliefSkipAll,       // skip all disposable frames
++    };
++    bool mReliefAuto;
++    int32_t mRelief;
++    bool mReliefSkipNext;
++    int64_t mReliefBusyUs;    // in the current window: time spent decoding
++    int64_t mReliefIdleUs;    // and time spent waiting for buffers
++    int64_t mReliefPtsUs;     // latest timestamp that was decoded
++    int64_t mReliefPtsStartUs;
++    int32_t mReliefCalm;      // windows in a row with time to spare
++    int32_t mReliefCalmNeeded;
++
++    void initRelief();
++    void resetReliefWindow();
++    void setRelief(int32_t level);
++    void updateRelief(int64_t busyUs, int64_t idleUs, int64_t ptsUs);
++    static bool isDisposable(const uint8_t *data, size_t size);
++
+     status_t initDecoder();
+     status_t deInitDecoder();
+     status_t setFlushMode();

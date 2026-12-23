@@ -17,8 +17,8 @@ if (( $# != 0 )); then
 fi
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 top="$(cd "$script_dir/../../.." && pwd)"
-projects=("system/bt" "art" "hardware/qcom/fm" "packages/apps/FMRadio" "frameworks/native" "frameworks/av" "frameworks/base" "frameworks/base" "frameworks/base")
-targets=("device/src/controller.c" "compiler/image_writer.cc" "libfm_jni/FmRadioController.cpp" "src/com/android/fmradio/FmService.java" "libs/gui/Android.mk" "media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp" "services/core/java/com/android/server/am/ActivityManagerService.java" "core/java/android/view/WindowManagerGlobal.java" "services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java")
+projects=("system/bt" "art" "hardware/qcom/fm" "packages/apps/FMRadio" "frameworks/native" "frameworks/av" "frameworks/base" "frameworks/base" "frameworks/av" "frameworks/av" "external/libavc" "frameworks/base" "frameworks/av")
+targets=("device/src/controller.c" "compiler/image_writer.cc" "libfm_jni/FmRadioController.cpp" "src/com/android/fmradio/FmService.java" "libs/gui/Android.mk" "media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp" "services/core/java/com/android/server/am/ActivityManagerService.java" "core/java/android/view/WindowManagerGlobal.java" "media/libstagefright/codecs/avcdec/SoftAVCDec.cpp" "media/libstagefright/codecs/on2/dec/SoftVPX.cpp" "decoder/ih264d_process_pslice.c" "services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java" "media/libstagefright/ACodec.cpp")
 patches=(
     "patches/system_bt/0001-bt-warn-if-controller-misses-read-encryption-key-size.patch"
     "patches/art/0001-fix-reflected-method-image-address.patch"
@@ -28,7 +28,11 @@ patches=(
     "patches/frameworks_av/0001-softvorbis-gather-packets-in-output-buffers.patch"
     "patches/frameworks_base/0001-am-skip-costly-pss-sampling-on-low-ram.patch"
     "patches/frameworks_base/0002-view-free-gpu-resources-earlier-on-low-ram.patch"
+    "patches/frameworks_av/0002-softavcdec-relief-on-slow-single-core.patch"
+    "patches/frameworks_av/0003-softvpx-decode-vp9-with-ffvp9.patch"
+    "patches/external_libavc/0001-decoder-honour-disabled-deblocking-with-one-core.patch"
     "patches/frameworks_base/0003-pm-compile-small-apps-when-installed.patch"
+    "patches/frameworks_av/0004-stagefright-software-video-encoder-by-type.patch"
 )
 states=()
 
