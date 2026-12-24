@@ -1,0 +1,91 @@
+Subject: [PATCH] bootanimation: keep the pace while a single core is busy
+
+Each frame was timed from the end of the previous one, so every delay made the
+animation slower. Follow one timeline and leave out frames that are late. Run at the
+highest priority, as the zygote preloads its classes at that one at the same time.
+
+---
+diff --git a/cmds/bootanimation/BootAnimation.cpp b/cmds/bootanimation/BootAnimation.cpp
+index 10fabcfb735..c193af33cdd 100644
+--- a/cmds/bootanimation/BootAnimation.cpp
++++ b/cmds/bootanimation/BootAnimation.cpp
+@@ -113,7 +113,8 @@ void BootAnimation::onFirstRef() {
+     status_t err = mSession->linkToComposerDeath(this);
+     ALOGE_IF(err, "linkToComposerDeath failed (%s) ", strerror(-err));
+     if (err == NO_ERROR) {
+-        run("BootAnimation", PRIORITY_DISPLAY);
++        // Few and short frames, but the zygote preloads at the highest priority meanwhile.
++        run("BootAnimation", PRIORITY_HIGHEST);
+     }
+ }
+ 
+@@ -872,6 +873,9 @@ bool BootAnimation::playAnimation(const Animation& animation)
+     nsecs_t frameDuration = s2ns(1) / animation.fps;
+     const int animationX = (mWidth - animation.width) / 2;
+     const int animationY = (mHeight - animation.height) / 2;
++    // When the next frame is due. Frames follow this timeline instead of the end of the
++    // previous one, so that a delay does not slow the animation down.
++    nsecs_t deadline = systemTime();
+ 
+     for (size_t i=0 ; i<pcount ; i++) {
+         const Animation::Part& part(animation.parts[i]);
+@@ -905,7 +909,6 @@ bool BootAnimation::playAnimation(const Animation& animation)
+ 
+             for (size_t j=0 ; j<fcount && (!exitPending() || part.playUntilComplete) ; j++) {
+                 const Animation::Frame& frame(part.frames[j]);
+-                nsecs_t lastFrame = systemTime();
+ 
+                 if (r > 0) {
+                     glBindTexture(GL_TEXTURE_2D, frame.tid);
+@@ -946,9 +949,23 @@ bool BootAnimation::playAnimation(const Animation& animation)
+                 eglSwapBuffers(mDisplay, mSurface);
+ 
+                 nsecs_t now = systemTime();
+-                nsecs_t delay = frameDuration - (now - lastFrame);
+-                //ALOGD("%lld, %lld", ns2ms(now - lastFrame), ns2ms(delay));
+-                lastFrame = now;
++                deadline += frameDuration;
++                nsecs_t delay = deadline - now;
++                if (delay <= -frameDuration) {
++                    // Leave out what is already late, up to a few frames. The first round of
++                    // a loop loads the textures, so it needs all of them.
++                    nsecs_t late = -delay / frameDuration;
++                    if ((r > 0 || part.count == 1) && late <= 4) {
++                        while (late > 0 && j + 2 < fcount) {
++                            deadline += frameDuration;
++                            late--;
++                            j++;
++                        }
++                    } else {
++                        deadline = now;
++                    }
++                    delay = deadline - now;
++                }
+ 
+                 if (delay > 0) {
+                     struct timespec spec;
+@@ -963,7 +980,10 @@ bool BootAnimation::playAnimation(const Animation& animation)
+                 checkExit();
+             }
+ 
+-            usleep(part.pause * ns2us(frameDuration));
++            if (part.pause > 0) {
++                usleep(part.pause * ns2us(frameDuration));
++                deadline = systemTime();
++            }
+ 
+             // For infinite parts, we've now played them at least once, so perhaps exit
+             if(exitPending() && !part.count)
+diff --git a/cmds/bootanimation/bootanimation_main.cpp b/cmds/bootanimation/bootanimation_main.cpp
+index 48a34e7dbf6..d1151543444 100644
+--- a/cmds/bootanimation/bootanimation_main.cpp
++++ b/cmds/bootanimation/bootanimation_main.cpp
+@@ -32,7 +32,7 @@ using namespace android;
+ 
+ int main()
+ {
+-    setpriority(PRIO_PROCESS, 0, ANDROID_PRIORITY_DISPLAY);
++    setpriority(PRIO_PROCESS, 0, ANDROID_PRIORITY_HIGHEST);
+ 
+     char value[PROPERTY_VALUE_MAX];
+     property_get("debug.sf.nobootanimation", value, "0");

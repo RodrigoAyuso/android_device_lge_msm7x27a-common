@@ -55,6 +55,13 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
 - frameworks_base/0006-systemui-do-not-look-for-a-missing-flash.patch: without
   FEATURE_CAMERA_FLASH, SystemUI no longer opens the cameras when it starts, which
   could end in an ANR and a restart of SystemUI.
+- frameworks_base/0007-bootanimation-keep-the-pace-on-a-busy-core.patch: bootanimation follows
+  one timeline and leaves out late frames, instead of slowing down, and is not held
+  up by the zygote.
+- frameworks_base/0008-am-broadcasts-while-a-slow-device-starts.patch: with
+  ro.config.low_ram=true, receivers get 45 seconds in the first three minutes, so
+  that SystemUI is not killed while it starts. Ordered broadcasts no longer wait for
+  the receivers of a process that died.
 - frameworks_av/0005-camera-skip-flash-search-without-flash.patch: the same in the
   camera service, with ro.camera.no_flash_units=true.
 - opt_telephony/0001-sms-handle-missing-default-app.patch: CellBroadcastReceiver no

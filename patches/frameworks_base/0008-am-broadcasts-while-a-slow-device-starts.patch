@@ -1,0 +1,65 @@
+Subject: [PATCH] am: do not kill SystemUI, or wait for a dead one, on a slow start
+
+SystemUI needs more than 10 seconds to build its windows while everything else starts,
+and was killed for a broadcast that it had not answered. After that BOOT_COMPLETED
+waited a minute for each of its old receivers. On low RAM devices give receivers 45
+seconds during the first three minutes, and skip those of a process that died after
+the broadcast was queued.
+
+---
+diff --git a/services/core/java/com/android/server/am/BroadcastQueue.java b/services/core/java/com/android/server/am/BroadcastQueue.java
+index 8f2e05f7dc0..84c2df1112a 100644
+--- a/services/core/java/com/android/server/am/BroadcastQueue.java
++++ b/services/core/java/com/android/server/am/BroadcastQueue.java
+@@ -68,6 +68,10 @@ public final class BroadcastQueue {
+     static final int MAX_BROADCAST_SUMMARY_HISTORY
+             = ActivityManager.isLowRamDeviceStatic() ? 25 : 300;
+ 
++    // Until this uptime, receivers get at least STARTUP_TIMEOUT on low RAM devices.
++    static final long STARTUP_TIME = 3 * 60 * 1000;
++    static final long STARTUP_TIMEOUT = 45 * 1000;
++
+     final ActivityManagerService mService;
+ 
+     /**
+@@ -502,6 +506,14 @@ public final class BroadcastQueue {
+     private void deliverToRegisteredReceiverLocked(BroadcastRecord r,
+             BroadcastFilter filter, boolean ordered, int index) {
+         boolean skip = false;
++        if (filter.receiverList.app != null
++                && filter.receiverList.pid != filter.receiverList.app.pid) {
++            // The process that registered this died after the broadcast was queued. A persistent
++            // one starts again with the same record, but nobody would answer there, and an
++            // ordered broadcast like BOOT_COMPLETED would wait for the whole timeout.
++            Slog.i(TAG, "Skipping receiver of dead pid " + filter.receiverList.pid + ": " + filter);
++            skip = true;
++        }
+         if (filter.requiredPermission != null) {
+             int perm = mService.checkComponentPermission(filter.requiredPermission,
+                     r.callingPid, r.callingUid, -1, true);
+@@ -1292,6 +1304,16 @@ public final class BroadcastQueue {
+         }
+     }
+ 
++    /**
++     * On a low RAM device everything starts at the same time and shares a slow CPU. SystemUI
++     * takes longer than the foreground timeout to build its windows then, and killing it only
++     * makes it start over. Be patient with receivers that start in the first minutes.
++     */
++    private long getTimeoutPeriod(long receiverTime) {
++        return receiverTime < STARTUP_TIME && ActivityManager.isLowRamDeviceStatic()
++                ? Math.max(mTimeoutPeriod, STARTUP_TIMEOUT) : mTimeoutPeriod;
++    }
++
+     final void broadcastTimeoutLocked(boolean fromMsg) {
+         if (fromMsg) {
+             mPendingBroadcastTimeoutMessage = false;
+@@ -1318,7 +1340,7 @@ public final class BroadcastQueue {
+                 return;
+             }
+ 
+-            long timeoutTime = r.receiverTime + mTimeoutPeriod;
++            long timeoutTime = r.receiverTime + getTimeoutPeriod(r.receiverTime);
+             if (timeoutTime > now) {
+                 // We can observe premature timeouts because we do not cancel and reset the
+                 // broadcast timeout message after each receiver finishes.  Instead, we set up

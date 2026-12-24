@@ -17,8 +17,8 @@ if (( $# != 0 )); then
 fi
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 top="$(cd "$script_dir/../../.." && pwd)"
-projects=("system/bt" "art" "hardware/qcom/fm" "packages/apps/FMRadio" "frameworks/native" "frameworks/av" "frameworks/base" "frameworks/base" "frameworks/av" "frameworks/av" "external/libavc" "frameworks/base" "frameworks/av" "frameworks/base" "bionic" "system/core" "system/netd" "frameworks/base" "frameworks/base" "frameworks/av" "frameworks/opt/telephony")
-targets=("device/src/controller.c" "compiler/image_writer.cc" "libfm_jni/FmRadioController.cpp" "src/com/android/fmradio/FmService.java" "libs/gui/Android.mk" "media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp" "services/core/java/com/android/server/am/ActivityManagerService.java" "core/java/android/view/WindowManagerGlobal.java" "media/libstagefright/codecs/avcdec/SoftAVCDec.cpp" "media/libstagefright/codecs/on2/dec/SoftVPX.cpp" "decoder/ih264d_process_pslice.c" "services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java" "media/libstagefright/ACodec.cpp" "services/core/java/com/android/server/BluetoothManagerService.java" "libc/arch-arm/cortex-a9/bionic/memset.S" "init/service.cpp" "server/BandwidthController.cpp" "core/java/com/android/internal/os/Zygote.java" "packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightController.java" "services/camera/libcameraservice/CameraFlashlight.cpp" "src/java/com/android/internal/telephony/SmsApplication.java")
+projects=("system/bt" "art" "hardware/qcom/fm" "packages/apps/FMRadio" "frameworks/native" "frameworks/av" "frameworks/base" "frameworks/base" "frameworks/av" "frameworks/av" "external/libavc" "frameworks/base" "frameworks/av" "frameworks/base" "bionic" "system/core" "system/netd" "frameworks/base" "frameworks/base" "frameworks/av" "frameworks/opt/telephony" "frameworks/base" "frameworks/base")
+targets=("device/src/controller.c" "compiler/image_writer.cc" "libfm_jni/FmRadioController.cpp" "src/com/android/fmradio/FmService.java" "libs/gui/Android.mk" "media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp" "services/core/java/com/android/server/am/ActivityManagerService.java" "core/java/android/view/WindowManagerGlobal.java" "media/libstagefright/codecs/avcdec/SoftAVCDec.cpp" "media/libstagefright/codecs/on2/dec/SoftVPX.cpp" "decoder/ih264d_process_pslice.c" "services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java" "media/libstagefright/ACodec.cpp" "services/core/java/com/android/server/BluetoothManagerService.java" "libc/arch-arm/cortex-a9/bionic/memset.S" "init/service.cpp" "server/BandwidthController.cpp" "core/java/com/android/internal/os/Zygote.java" "packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightController.java" "services/camera/libcameraservice/CameraFlashlight.cpp" "src/java/com/android/internal/telephony/SmsApplication.java" "cmds/bootanimation/BootAnimation.cpp" "services/core/java/com/android/server/am/BroadcastQueue.java")
 patches=(
     "patches/system_bt/0001-bt-warn-if-controller-misses-read-encryption-key-size.patch"
     "patches/art/0001-fix-reflected-method-image-address.patch"
@@ -41,6 +41,8 @@ patches=(
     "patches/frameworks_base/0006-systemui-do-not-look-for-a-missing-flash.patch"
     "patches/frameworks_av/0005-camera-skip-flash-search-without-flash.patch"
     "patches/opt_telephony/0001-sms-handle-missing-default-app.patch"
+    "patches/frameworks_base/0007-bootanimation-keep-the-pace-on-a-busy-core.patch"
+    "patches/frameworks_base/0008-am-broadcasts-while-a-slow-device-starts.patch"
 )
 states=()
 
