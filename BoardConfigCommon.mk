@@ -102,8 +102,8 @@ TARGET_BOOTANIMATION_PRELOAD := true
 TARGET_BOOTANIMATION_TEXTURE_CACHE := true
 ifneq ($(filter v1 vee3,$(TARGET_DEVICE)),)
 # The generated animation runs at 60 fps, which takes a third of the CPU while the
-# system starts, and plays 4 more seconds once it is ready. Same drawing at 15 fps,
-# with a loop that may be left at any frame.
+# system starts, and plays 4 more seconds once it is ready. The same drawing at 30 fps,
+# with a shorter end. Made by prebuilt/make-bootanimation.py.
 TARGET_BOOTANIMATION := device/lge/msm7x27a-common/prebuilt/bootanimation-240x320.zip
 endif
 
