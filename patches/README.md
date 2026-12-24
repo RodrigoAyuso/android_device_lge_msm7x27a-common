@@ -44,6 +44,14 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
   the adapter from BLE_ON to ON, so Bluetooth had to be turned on twice.
 - bionic/0001-libc-arm-cortex-a9-keep-r3-in-small-memset.patch: Gangstar 2 depends on
   r3 surviving memset(); without it the game overwrites its own stack while loading.
+- system_core/0001-init-service-priority.patch: `priority` option for services in
+  init, used for the zygote. Needs frameworks_base/0005 and, with SELinux
+  enforcing, sys_nice for init (../sepolicy-v1-vee3/init.te).
+- system_netd/0001-netd-start-with-fewer-iptables-runs.patch: the same firewall rules
+  with about half of the iptables processes, and a higher priority for netd, because
+  system_server waits for it when it starts.
+- frameworks_base/0005-zygote-reset-priority-before-fork.patch: apps and
+  system_server do not inherit the priority of the zygote.
 - frameworks_av/0002-softavcdec-relief-on-slow-single-core.patch: when the
   software H.264 decoder of a single-core device is too slow, drops deblocking,
   then disposable frames, instead of freezing until the next key frame.

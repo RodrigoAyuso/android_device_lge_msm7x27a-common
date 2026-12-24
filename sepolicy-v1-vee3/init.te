@@ -1,0 +1,2 @@
+# The "priority" option of the services (see patches/system_core).
+allow init self:capability sys_nice;

@@ -1,0 +1,125 @@
+Subject: [PATCH] init: add a priority option, and use it for the zygote
+
+On a single core, preloading competes with every service that starts at the same
+time. Same option and value as in Android 8.0. Zygote.java has to put the priority
+back before each fork: see frameworks_base/0005.
+
+---
+diff --git a/init/readme.txt b/init/readme.txt
+index dad7e06b9..6b25fb5f2 100644
+--- a/init/readme.txt
++++ b/init/readme.txt
+@@ -180,6 +180,10 @@ class <name>
+ onrestart
+   Execute a Command (see below) when service restarts.
+ 
++priority <priority>
++  Scheduling priority of the service process. This value has to be in range
++  -20 to 19. Default priority is 0. Priority is set via setpriority().
++
+ writepid <file...>
+   Write the child's pid to the given files when it forks. Meant for
+   cgroup/cpuset usage.
+diff --git a/init/service.cpp b/init/service.cpp
+index a5334f447..7eb04f0da 100644
+--- a/init/service.cpp
++++ b/init/service.cpp
+@@ -17,6 +17,7 @@
+ #include "service.h"
+ 
+ #include <fcntl.h>
++#include <sys/resource.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
+ #include <sys/wait.h>
+@@ -63,7 +64,7 @@ Service::Service(const std::string& name, const std::string& classname,
+                  const std::vector<std::string>& args)
+     : name_(name), classname_(classname), flags_(0), pid_(0), time_started_(0),
+       time_crashed_(0), nr_crashed_(0), uid_(0), gid_(0), seclabel_(""),
+-      ioprio_class_(IoSchedClass_NONE), ioprio_pri_(0), args_(args) {
++      ioprio_class_(IoSchedClass_NONE), ioprio_pri_(0), priority_(0), args_(args) {
+     onrestart_.InitSingleTrigger("onrestart");
+ }
+ 
+@@ -72,7 +73,7 @@ Service::Service(const std::string& name, const std::string& classname,
+                  const std::string& seclabel,  const std::vector<std::string>& args)
+     : name_(name), classname_(classname), flags_(flags), pid_(0), time_started_(0),
+       time_crashed_(0), nr_crashed_(0), uid_(uid), gid_(gid), supp_gids_(supp_gids),
+-      seclabel_(seclabel), ioprio_class_(IoSchedClass_NONE), ioprio_pri_(0), args_(args) {
++      seclabel_(seclabel), ioprio_class_(IoSchedClass_NONE), ioprio_pri_(0), priority_(0), args_(args) {
+     onrestart_.InitSingleTrigger("onrestart");
+ }
+ 
+@@ -234,6 +235,19 @@ bool Service::HandleOnrestart(const std::vector<std::string>& args, std::string*
+     return true;
+ }
+ 
++bool Service::HandlePriority(const std::vector<std::string>& args, std::string* err) {
++    char* end;
++    long priority = strtol(args[1].c_str(), &end, 10);
++
++    if (end == args[1].c_str() || *end || priority < -20 || priority > 19) {
++        *err = "process priority value must be range -20 - 19";
++        return false;
++    }
++
++    priority_ = priority;
++    return true;
++}
++
+ bool Service::HandleSeclabel(const std::vector<std::string>& args, std::string* err) {
+     seclabel_ = args[1];
+     return true;
+@@ -290,6 +304,7 @@ Service::OptionHandlerMap::Map& Service::OptionHandlerMap::map() const {
+         {"keycodes",    {1,     kMax, &Service::HandleKeycodes}},
+         {"oneshot",     {0,     0,    &Service::HandleOneshot}},
+         {"onrestart",   {1,     kMax, &Service::HandleOnrestart}},
++        {"priority",    {1,     1,    &Service::HandlePriority}},
+         {"seclabel",    {1,     1,    &Service::HandleSeclabel}},
+         {"setenv",      {2,     2,    &Service::HandleSetenv}},
+         {"socket",      {3,     6,    &Service::HandleSocket}},
+@@ -426,6 +441,13 @@ bool Service::Start() {
+             }
+         }
+ 
++        if (priority_ != 0) {
++            if (setpriority(PRIO_PROCESS, 0, priority_) != 0) {
++                ERROR("Failed to set pid %d priority = %d: %s\n",
++                      getpid(), priority_, strerror(errno));
++            }
++        }
++
+         if (needs_console) {
+             setsid();
+             OpenConsole();
+diff --git a/init/service.h b/init/service.h
+index 218d064b8..505b4df23 100644
+--- a/init/service.h
++++ b/init/service.h
+@@ -120,6 +120,7 @@ private:
+     bool HandleKeycodes(const std::vector<std::string>& args, std::string* err);
+     bool HandleOneshot(const std::vector<std::string>& args, std::string* err);
+     bool HandleOnrestart(const std::vector<std::string>& args, std::string* err);
++    bool HandlePriority(const std::vector<std::string>& args, std::string* err);
+     bool HandleSeclabel(const std::vector<std::string>& args, std::string* err);
+     bool HandleSetenv(const std::vector<std::string>& args, std::string* err);
+     bool HandleSocket(const std::vector<std::string>& args, std::string* err);
+@@ -154,6 +155,7 @@ private:
+ 
+     IoSchedClass ioprio_class_;
+     int ioprio_pri_;
++    int priority_;
+ 
+     std::vector<std::string> args_;
+ };
+diff --git a/rootdir/init.zygote32.rc b/rootdir/init.zygote32.rc
+index b41af92c2..2d7d5c2f8 100644
+--- a/rootdir/init.zygote32.rc
++++ b/rootdir/init.zygote32.rc
+@@ -1,5 +1,6 @@
+ service zygote /system/bin/app_process -Xzygote /system/bin --zygote --start-system-server
+     class main
++    priority -20
+     socket zygote stream 660 root system
+     onrestart write /sys/android_power/request_state wake
+     onrestart write /sys/power/state on

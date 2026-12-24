@@ -1,0 +1,156 @@
+Subject: [PATCH] netd: need fewer iptables processes when the system starts
+
+system_server waits about nine seconds for netd on a Cortex-A5, most of it in one
+process per iptables-restore. Flush and fill the bandwidth and strict chains in the
+same restore, insert both alert rules with one, and give netd a higher priority. The
+resulting rules do not change.
+
+---
+diff --git a/server/BandwidthController.cpp b/server/BandwidthController.cpp
+index 6c0f1db..ac894f4 100644
+--- a/server/BandwidthController.cpp
++++ b/server/BandwidthController.cpp
+@@ -306,9 +306,15 @@ int BandwidthController::enableBandwidthControl(bool force) {
+     restrictAppUidsOnVpn.clear();
+     restrictAppUidsOnWlan.clear();
+ 
+-    flushCleanTables(false);
+-    std::string commands = android::base::Join(IPT_BASIC_ACCOUNTING_COMMANDS, '\n');
+-    return iptablesRestoreFunction(V4V6, commands);
++    flushExistingCostlyTables(false);
++
++    // Flush and fill in the chains in one go. Each restore is a new process for IPv4 and
++    // another one for IPv6, and system_server waits for all of them when it starts.
++    std::vector<std::string> commandList(IPT_FLUSH_COMMANDS.begin(), IPT_FLUSH_COMMANDS.end() - 1);
++    commandList.push_back("COMMIT");
++    commandList.insert(commandList.end(), IPT_BASIC_ACCOUNTING_COMMANDS.begin(),
++                       IPT_BASIC_ACCOUNTING_COMMANDS.end());
++    return iptablesRestoreFunction(V4V6, android::base::Join(commandList, '\n'));
+ }
+ 
+ int BandwidthController::disableBandwidthControl(void) {
+@@ -982,6 +988,16 @@ int BandwidthController::runIptablesAlertCmd(IptOp op, const char *alertName, in
+         break;
+     }
+ 
++    if (op == IptOpInsert) {
++        // Both rules in one go, instead of a process for each of them.
++        std::string commands = "*filter\n";
++        for (const char *chain : { "bw_INPUT", "bw_OUTPUT" }) {
++            commands += android::base::StringPrintf(ALERT_IPT_TEMPLATE, opFlag, chain, bytes, alertName);
++            commands += "\n";
++        }
++        return iptablesRestoreFunction(V4V6, commands + COMMIT_AND_CLOSE);
++    }
++
+     asprintf(&alertQuotaCmd, ALERT_IPT_TEMPLATE, opFlag, "bw_INPUT",
+         bytes, alertName);
+     res |= runIpxtablesCmd(alertQuotaCmd, IptJumpNoAdd);
+diff --git a/server/BandwidthControllerTest.cpp b/server/BandwidthControllerTest.cpp
+index 3e11596..2b5cd15 100644
+--- a/server/BandwidthControllerTest.cpp
++++ b/server/BandwidthControllerTest.cpp
+@@ -93,7 +93,7 @@ TEST_F(BandwidthControllerTest, TestEnableBandwidthControl) {
+         "COMMIT\n"
+         "*mangle\n"
+         ":bw_mangle_POSTROUTING -\n"
+-        "COMMIT\n\x04";
++        "COMMIT\n";
+      std::string expectedAccounting =
+         "*filter\n"
+         "-A bw_INPUT -m owner --socket-exists\n"
+@@ -111,7 +111,7 @@ TEST_F(BandwidthControllerTest, TestEnableBandwidthControl) {
+         "-A bw_mangle_POSTROUTING -m owner --socket-exists\n"
+         "COMMIT\n\x04";
+ 
+-    expectIptablesRestoreCommands({ expectedFlush, expectedAccounting });
++    expectIptablesRestoreCommands({ expectedFlush + expectedAccounting });
+ }
+ 
+ TEST_F(BandwidthControllerTest, TestDisableBandwidthControl) {
+diff --git a/server/StrictController.cpp b/server/StrictController.cpp
+index 8cdee07..77e7f8a 100644
+--- a/server/StrictController.cpp
++++ b/server/StrictController.cpp
+@@ -61,8 +61,6 @@ int StrictController::enableStrict(void) {
+             ConnmarkFlags::STRICT_RESOLVED_REJECT,
+             ConnmarkFlags::STRICT_RESOLVED_REJECT);
+ 
+-    disableStrict();
+-
+     int res = 0;
+     std::vector<std::string> v4, v6;
+ 
+@@ -72,6 +70,12 @@ int StrictController::enableStrict(void) {
+ 
+     CMD_V4V6("*filter");
+ 
++    // Flush any existing rules, as disableStrict() does. Doing it here saves two processes.
++    for (const char* chain : { LOCAL_OUTPUT, LOCAL_PENALTY_LOG, LOCAL_PENALTY_REJECT,
++                               LOCAL_CLEAR_CAUGHT, LOCAL_CLEAR_DETECT }) {
++        CMD_V4V6(":%s -", chain);
++    }
++
+     // Chain triggered when cleartext socket detected and penalty is log
+     CMD_V4V6("-A %s -j CONNMARK --or-mark %s", LOCAL_PENALTY_LOG, connmarkFlagAccept);
+     CMD_V4V6("-A %s -j NFLOG --nflog-group 0", LOCAL_PENALTY_LOG);
+diff --git a/server/StrictControllerTest.cpp b/server/StrictControllerTest.cpp
+index b0489bb..9f5e8d6 100644
+--- a/server/StrictControllerTest.cpp
++++ b/server/StrictControllerTest.cpp
+@@ -38,18 +38,13 @@ public:
+ TEST_F(StrictControllerTest, TestEnableStrict) {
+     mStrictCtrl.enableStrict();
+ 
+-    std::vector<std::string> common = {
++    std::vector<std::string> v4 = {
+         "*filter",
+         ":st_OUTPUT -",
+         ":st_penalty_log -",
+         ":st_penalty_reject -",
+         ":st_clear_caught -",
+         ":st_clear_detect -",
+-        "COMMIT\n\x04"
+-    };
+-
+-    std::vector<std::string> v4 = {
+-        "*filter",
+         "-A st_penalty_log -j CONNMARK --or-mark 0x1000000",
+         "-A st_penalty_log -j NFLOG --nflog-group 0",
+         "-A st_penalty_reject -j CONNMARK --or-mark 0x2000000",
+@@ -74,6 +69,11 @@ TEST_F(StrictControllerTest, TestEnableStrict) {
+ 
+     std::vector<std::string> v6 = {
+         "*filter",
++        ":st_OUTPUT -",
++        ":st_penalty_log -",
++        ":st_penalty_reject -",
++        ":st_clear_caught -",
++        ":st_clear_detect -",
+         "-A st_penalty_log -j CONNMARK --or-mark 0x1000000",
+         "-A st_penalty_log -j NFLOG --nflog-group 0",
+         "-A st_penalty_reject -j CONNMARK --or-mark 0x2000000",
+@@ -97,12 +97,10 @@ TEST_F(StrictControllerTest, TestEnableStrict) {
+         "COMMIT\n\x04"
+     };
+ 
+-    std::string commandsCommon = android::base::Join(common, '\n');
+     std::string commands4 = android::base::Join(v4, '\n');
+     std::string commands6 = android::base::Join(v6, '\n');
+ 
+     std::vector<std::pair<IptablesTarget, std::string>> expected = {
+-        { V4V6, commandsCommon },
+         { V4, commands4 },
+         { V6, commands6 },
+     };
+diff --git a/server/netd.rc b/server/netd.rc
+index 4fc6fd8..2398840 100644
+--- a/server/netd.rc
++++ b/server/netd.rc
+@@ -1,5 +1,6 @@
+ service netd /system/bin/netd
+     class main
++    priority -10
+     socket netd stream 0660 root system
+     socket dnsproxyd stream 0660 root inet
+     socket mdns stream 0660 root system
