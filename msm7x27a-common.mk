@@ -14,8 +14,23 @@
 
 $(call inherit-product, device/common/gps/gps_us_supl.mk)
 $(call inherit-product, device/lge/msm7x27a-common/prebuilt/prebuilt.mk)
-$(call inherit-product, frameworks/native/build/phone-hdpi-512-dalvik-heap.mk)
 $(call inherit-product, vendor/lge/msm7x27a-common/msm7x27a-common-vendor.mk)
+
+# Dalvik heap
+ifneq ($(filter cm_v1 cm_vee3 lineage_v1 lineage_vee3,$(TARGET_PRODUCT)),)
+# As in phone-hdpi-512-dalvik-heap.mk, but with up to 4 MB of free heap instead of 2:
+# system_server spent a sixth of the first minutes collecting garbage, about 1 MB at a
+# time. Of repeated properties only the first one counts, so do not inherit that file.
+PRODUCT_PROPERTY_OVERRIDES += \
+    dalvik.vm.heapstartsize=5m \
+    dalvik.vm.heapgrowthlimit=48m \
+    dalvik.vm.heapsize=128m \
+    dalvik.vm.heaptargetutilization=0.65 \
+    dalvik.vm.heapminfree=1m \
+    dalvik.vm.heapmaxfree=4m
+else
+$(call inherit-product, frameworks/native/build/phone-hdpi-512-dalvik-heap.mk)
+endif
 
 DEVICE_PACKAGE_OVERLAYS += device/lge/msm7x27a-common/overlay
 
