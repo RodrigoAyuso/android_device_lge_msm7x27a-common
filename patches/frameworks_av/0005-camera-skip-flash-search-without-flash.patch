@@ -1,0 +1,31 @@
+Subject: [PATCH] camera: ro.camera.no_flash_units skips the search for a flash
+
+A HAL1 module has to open each camera to know, about 1.5 s when the system starts.
+
+---
+diff --git a/services/camera/libcameraservice/CameraFlashlight.cpp b/services/camera/libcameraservice/CameraFlashlight.cpp
+index 05c8277b9..e8fc636ea 100644
+--- a/services/camera/libcameraservice/CameraFlashlight.cpp
++++ b/services/camera/libcameraservice/CameraFlashlight.cpp
+@@ -158,6 +158,9 @@ status_t CameraFlashlight::findFlashUnits() {
+     Mutex::Autolock l(mLock);
+     status_t res;
+     int32_t numCameras = mCameraModule->getNumberOfCameras();
++    // A HAL1 module has to open each camera to know whether it has a flash. Devices
++    // without any can save that time when the system starts.
++    const bool noFlashUnits = property_get_bool("ro.camera.no_flash_units", false);
+ 
+     mHasFlashlightMap.clear();
+     mFlashlightMapInitialized = false;
+@@ -166,6 +169,11 @@ status_t CameraFlashlight::findFlashUnits() {
+         bool hasFlash = false;
+         String8 id = String8::format("%d", i);
+ 
++        if (noFlashUnits) {
++            mHasFlashlightMap.add(id, hasFlash);
++            continue;
++        }
++
+         res = createFlashlightControl(id);
+         if (res) {
+             ALOGE("%s: failed to create flash control for %s", __FUNCTION__,

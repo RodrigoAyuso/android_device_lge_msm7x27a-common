@@ -299,6 +299,10 @@ PRODUCT_PROPERTY_OVERRIDES += pm.dexopt.install-small-mb=30
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.sys.fw.bg_apps_limit=12
 
+# Neither device has a camera flash. Looking for one opens every camera, twice.
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.camera.no_flash_units=true
+
 # Tracks at other rates (SoundPool pitch) still need resampling; use the cheap one.
 PRODUCT_PROPERTY_OVERRIDES += \
     af.resampler.quality=5

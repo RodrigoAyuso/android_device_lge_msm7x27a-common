@@ -52,6 +52,11 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
   system_server waits for it when it starts.
 - frameworks_base/0005-zygote-reset-priority-before-fork.patch: apps and
   system_server do not inherit the priority of the zygote.
+- frameworks_base/0006-systemui-do-not-look-for-a-missing-flash.patch: without
+  FEATURE_CAMERA_FLASH, SystemUI no longer opens the cameras when it starts, which
+  could end in an ANR and a restart of SystemUI.
+- frameworks_av/0005-camera-skip-flash-search-without-flash.patch: the same in the
+  camera service, with ro.camera.no_flash_units=true.
 - frameworks_av/0002-softavcdec-relief-on-slow-single-core.patch: when the
   software H.264 decoder of a single-core device is too slow, drops deblocking,
   then disposable frames, instead of freezing until the next key frame.

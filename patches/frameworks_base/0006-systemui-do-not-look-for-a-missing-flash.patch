@@ -1,0 +1,21 @@
+Subject: [PATCH] SystemUI: do not look for a flash that the device does not declare
+
+It opened every camera from the main thread, for about four seconds. While the system
+starts this was enough for an ANR, after which SystemUI was killed and started again.
+
+---
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightController.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightController.java
+index d307a4ceb78..12445249804 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightController.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightController.java
+@@ -95,6 +95,10 @@ public class FlashlightController {
+     }
+ 
+     private void tryInitCamera() {
++        // The tile is not offered without a flash. Do not look for one either: with a HAL1
++        // camera this opens every camera, long enough for an ANR when the system starts.
++        if (!hasFlashlight()) return;
++
+         try {
+             mCameraId = getCameraId();
+         } catch (Throwable e) {
