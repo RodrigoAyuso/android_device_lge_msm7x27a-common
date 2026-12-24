@@ -57,6 +57,8 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
   could end in an ANR and a restart of SystemUI.
 - frameworks_av/0005-camera-skip-flash-search-without-flash.patch: the same in the
   camera service, with ro.camera.no_flash_units=true.
+- opt_telephony/0001-sms-handle-missing-default-app.patch: CellBroadcastReceiver no
+  longer crashes after a boot, so emergency alerts are enabled.
 - frameworks_av/0002-softavcdec-relief-on-slow-single-core.patch: when the
   software H.264 decoder of a single-core device is too slow, drops deblocking,
   then disposable frames, instead of freezing until the next key frame.

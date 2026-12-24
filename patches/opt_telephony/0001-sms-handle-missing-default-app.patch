@@ -1,0 +1,20 @@
+Subject: [PATCH] sms: do not fail when there is no default application yet
+
+getDefaultMmsApplication() may return null early after a boot. The exception stopped
+CellBroadcastConfigService, so emergency alerts were not enabled.
+
+---
+diff --git a/src/java/com/android/internal/telephony/SmsApplication.java b/src/java/com/android/internal/telephony/SmsApplication.java
+index aac4f50d..3847f917 100644
+--- a/src/java/com/android/internal/telephony/SmsApplication.java
++++ b/src/java/com/android/internal/telephony/SmsApplication.java
+@@ -922,7 +922,8 @@ public final class SmsApplication {
+     public static boolean canSmsAppHandleAlwaysAsk(Context context) {
+         final ComponentName defaultMmsApplication = SmsApplication.getDefaultMmsApplication(context,
+                 false);
+-        return TextUtils.equals(DEFAULT_SYSTEM_MMS_PACKAGE_NAME,
++        // There is none until the user is unlocked for the first time after a boot.
++        return defaultMmsApplication != null && TextUtils.equals(DEFAULT_SYSTEM_MMS_PACKAGE_NAME,
+                 defaultMmsApplication.getPackageName());
+     }
+ 
