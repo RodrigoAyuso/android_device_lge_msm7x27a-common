@@ -168,3 +168,8 @@ TARGET_RIL_SUPPORT_SEEK := true
 
 # Recovery
 BOARD_NO_SECURE_DISCARD := true
+
+# Leave out what takes room in /system without being useful on the smallest devices.
+ifneq ($(filter v1 vee3,$(TARGET_DEVICE)),)
+include device/lge/msm7x27a-common/small-system.mk
+endif

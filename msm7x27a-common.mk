@@ -303,6 +303,12 @@ PRODUCT_PROPERTY_OVERRIDES += \
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.camera.no_flash_units=true
 
+# See small/Android.mk
+PRODUCT_PACKAGES += \
+    LgeSmallSystem
+PRODUCT_COPY_FILES += \
+    device/lge/msm7x27a-common/small/NotoSansCJK-Regular.ttc:system/fonts/NotoSansCJK-Regular.ttc
+
 # Tracks at other rates (SoundPool pitch) still need resampling; use the cheap one.
 PRODUCT_PROPERTY_OVERRIDES += \
     af.resampler.quality=5
