@@ -100,6 +100,12 @@ USE_DEVICE_SPECIFIC_GPS := true
 # Bootanimation
 TARGET_BOOTANIMATION_PRELOAD := true
 TARGET_BOOTANIMATION_TEXTURE_CACHE := true
+ifneq ($(filter v1 vee3,$(TARGET_DEVICE)),)
+# The generated animation runs at 60 fps, which takes a third of the CPU while the
+# system starts, and plays 4 more seconds once it is ready. Same drawing at 15 fps,
+# with a loop that may be left at any frame.
+TARGET_BOOTANIMATION := device/lge/msm7x27a-common/prebuilt/bootanimation-240x320.zip
+endif
 
 # Camera
 USE_DEVICE_SPECIFIC_CAMERA := true
