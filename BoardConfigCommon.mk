@@ -151,6 +151,9 @@ TARGET_NEEDS_PLATFORM_TEXT_RELOCATIONS := true
 
 # Charger
 BOARD_CHARGER_SHOW_PERCENTAGE := true
+# The backlight is driven by a chip of its own. Blanking the framebuffer at the end
+# of the animation turns the panel off, but not this light.
+BACKLIGHT_PATH := /sys/class/leds/lcd-backlight/brightness
 
 # RIL
 BOARD_RIL_CLASS += ../../../device/lge/msm7x27a-common/ril
