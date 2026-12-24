@@ -19,6 +19,7 @@ ifneq ($(filter v1 vee3,$(TARGET_DEVICE)),)
 # Installs nothing; it only takes these packages out of the product.
 #  MtpDocumentsProvider: browses cameras plugged to the USB port. There is no USB host
 #  here, and it crashes each time that Files is opened, as AppFuse cannot be mounted.
+#  Updater: it only finds official builds, and there are none for these devices.
 #  NotoSansCJK-Regular.ttc: 18.7 MB. Replaced by the font below, of 4 MB, and for
 #  Korean by a file of the same name with 1.2 MB, which msm7x27a-common.mk copies.
 include $(CLEAR_VARS)
@@ -29,6 +30,7 @@ LOCAL_CERTIFICATE := PRESIGNED
 LOCAL_UNINSTALLABLE_MODULE := true
 LOCAL_OVERRIDES_PACKAGES := \
     MtpDocumentsProvider \
+    Updater \
     NotoSansCJK-Regular.ttc
 LOCAL_SRC_FILES := Android.mk
 include $(BUILD_PREBUILT)
