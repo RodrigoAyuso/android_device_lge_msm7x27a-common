@@ -33,27 +33,32 @@ on init
 on fs
     swapon_all fstab.lge.shared
 
+    # Without -f, e2fsck still replays the journal and goes on to a full check when
+    # the file system asks for it, but it does not spend time on a clean one.
     mkdir /persist 0771 system system
     wait /dev/block/platform/msm_sdcc.3/by-num/p15
-    exec /system/bin/e2fsck -fy /dev/block/platform/msm_sdcc.3/by-num/p15
+    exec /system/bin/e2fsck -y /dev/block/platform/msm_sdcc.3/by-num/p15
     mount ext4 /dev/block/platform/msm_sdcc.3/by-num/p15 /persist nosuid nodev barrier=1 errors=continue
 
     mkdir /persist-lg  0771 system system
     wait /dev/block/platform/msm_sdcc.3/by-num/p18
-    exec /system/bin/e2fsck -fy /dev/block/platform/msm_sdcc.3/by-num/p18
+    exec /system/bin/e2fsck -y /dev/block/platform/msm_sdcc.3/by-num/p18
     mount ext4 /dev/block/platform/msm_sdcc.3/by-num/p18 /persist-lg nosuid nodev barrier=1 errors=continue
 
     mkdir /mpt 0771 system system
     wait /dev/block/platform/msm_sdcc.3/by-num/p23
-    exec /system/bin/e2fsck -fy /dev/block/platform/msm_sdcc.3/by-num/p23
+    exec /system/bin/e2fsck -y /dev/block/platform/msm_sdcc.3/by-num/p23
     mount ext4 /dev/block/platform/msm_sdcc.3/by-num/p23 /mpt nosuid nodev barrier=1 errors=continue
 
     mkdir /cust 0771 system system
     wait /dev/block/platform/msm_sdcc.3/by-num/p25
-    exec /system/bin/e2fsck -fy /dev/block/platform/msm_sdcc.3/by-num/p25
+    exec /system/bin/e2fsck -y /dev/block/platform/msm_sdcc.3/by-num/p25
     mount ext4 /dev/block/platform/msm_sdcc.3/by-num/p25 /cust nosuid nodev barrier=1 errors=continue
 
 on post-fs-data
+    # userdebug builds carry this daemon, which only serves Google Wide Profiling
+    stop perfprofd
+
     # we will remap this as /mnt/sdcard with the sdcard fuse tool
     mkdir /data/media 0775 media_rw media_rw
 
