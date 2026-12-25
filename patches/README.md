@@ -28,6 +28,8 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
   music volume) to the HAL and loops a silent track while FM plays, so that the
   PCM session stays open. Recording FM reports an error on such devices. After
   power up it enters the route twice (persist.sys.fm.reenter=false disables it).
+  It asks the audio policy for the ports each time: the list of AudioManager gets
+  old after the headset is unplugged, and FM stayed silent until the app ended.
 - frameworks_native/0001-libgui-skip-buffer-queue-self-checks-on-svelte.patch:
   with MALLOC_SVELTE, userdebug builds no longer check the whole BufferQueue on
   every buffer operation, as user builds do. No functional change.
