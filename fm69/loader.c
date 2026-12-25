@@ -43,6 +43,7 @@ int main(void)
     int status = 0;
     struct timespec start, now;
     struct stat st;
+    char version[PROPERTY_VALUE_MAX];
     const char dac_log[] = "/data/app/fm_dacconfig_mode";
     const char *paths[] = {"/data/app/fm_cal", "/data/app/fm_dld_enable", dac_log};
     unsigned int i;
@@ -59,11 +60,10 @@ int main(void)
         return 1;
     }
 
-    /* The downloader only knows this revision. The others work with the firmware
-     * they have in ROM, as they did before there was a loader. */
-    if (!prop_equals("hw.fm.version", "67240453")) {
-        char version[PROPERTY_VALUE_MAX];
-        property_get("hw.fm.version", version, "unknown");
+    /* The downloader knows WCN2243 2.0 (Vee3) and 2.1 (V1). Any other revision works
+     * with the firmware it has in ROM, as it did before there was a loader. */
+    property_get("hw.fm.version", version, "unknown");
+    if (strcmp(version, "67240453") != 0 && strcmp(version, "67240713") != 0) {
         if (dac) {
             ALOGE("No DAC configuration for chip %s", version);
             return 1;
@@ -97,15 +97,16 @@ int main(void)
 
     if (clock_gettime(CLOCK_MONOTONIC, &start) < 0)
         return 1;
-    ALOGI(dac ? "Configuring WCN2243 analog DAC" : "Starting WCN2243 2.0 patch download");
+    ALOGI("%s for WCN2243 %s", dac ? "Configuring the analog DAC" : "Starting the patch download",
+          version);
     pid = fork();
     if (pid < 0)
         return 1;
     if (pid == 0) {
         if (dac)
-            execl(path, path, "67240453", "3", "true", (char *)0);
+            execl(path, path, version, "3", "true", (char *)0);
         else
-            execl(path, path, "67240453", "0", "false", (char *)0);
+            execl(path, path, version, "0", "false", (char *)0);
         _exit(127);
     }
 
