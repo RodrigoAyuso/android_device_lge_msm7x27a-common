@@ -1060,6 +1060,10 @@ static int fmSequence()
 }
 static const useconds_t kFmPreRouteUs = 50000;  // As in the stock HAL.
 static const useconds_t kFmSettleUs = 150000;
+// In digital mode the FM chip gives the clock of the samples. The modem takes about
+// 100 ms to close the path after the calls return, so the app must not turn the chip
+// off before that.
+static const useconds_t kFmDigitalCloseUs = 400000;
 
 // The FM route was validated with the PCM session (silence, from the FM app) at
 // 48 kHz, the rate of the codec. So FM keeps that rate although the mixer runs at
@@ -1169,6 +1173,12 @@ int AudioHardware::createAudioPatch(unsigned int num_sources,
     {
         Mutex::Autolock lock(mLock);
         sFmPatchWanted = true;
+        if (mFmPatchFd >= 0 && !sFmPatchAnalog) {
+            // Left by an app that died: its session lost the clock of the chip.
+            ALOGW("FM73: closing a stale session");
+            stopFmPatch_l();
+            usleep(kFmDigitalCloseUs);
+        }
         const uint32_t output = mOutput ? mOutput->devices() : 0;
         const uint32_t route = mMode == AUDIO_MODE_NORMAL && getActiveInput_l() == NULL ?
                 fmTargetRoute(output) : (uint32_t)-1;
@@ -1193,15 +1203,19 @@ int AudioHardware::releaseAudioPatch(audio_patch_handle_t handle)
     if (handle != kFmPatchHandle)
         return BAD_VALUE;
     bool restore = false;
+    bool digital = false;
     {
         Mutex::Autolock lock(mLock);
         sFmPatchWanted = false;
         sFmPcmGraceEnd = 0;
         restore = mFmPatchFd >= 0;
+        digital = restore && !sFmPatchAnalog;
         stopFmPatch_l();
     }
     if (restore)
         doRouting(NULL);
+    if (digital)
+        usleep(kFmDigitalCloseUs);
     return NO_ERROR;
 }
 
