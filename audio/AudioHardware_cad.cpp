@@ -1138,6 +1138,10 @@ status_t AudioHardware::startFmPatch_l(uint32_t route)
             rc = do_route_audio_rpc(route, false, false, m7xsnddriverfd);
             usleep(kFmSettleUs);
         }
+        // The FM chip clocks the digital route, and its clock can be stopped after
+        // power up: then the whole output is silent. The kernel starts it again.
+        if (!analog && ioctl(mFmPatchFd, AUDIO_FLUSH, 0) < 0)
+            ALOGW("FM74: no I2S clock from the FM chip: %d", errno);
     }
     // The stock HAL sets the volume on the current route, after the route.
     sFmGain = fmGain();
