@@ -138,6 +138,7 @@ static uint32_t CAD_HW_DEVICE_ID_HANDSET_MIC_ENDFIRE                  = -1;
 static uint32_t CAD_HW_DEVICE_ID_I2S_TX                               = -1;
 static uint32_t CAD_HW_DEVICE_ID_LP_FM_HEADSET_SPKR_STEREO_PLUS_HEADSET_SPKR_STEREO_RX = -1;
 static uint32_t CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_SPKR_STEREO = -1;
+static uint32_t CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_MIC = -1;
 static uint32_t CAD_HW_DEVICE_ID_FM_DIGITAL_SPEAKER_PHONE_MONO = -1;
 static uint32_t CAD_HW_DEVICE_ID_FM_DIGITAL_SPEAKER_PHONE_MIC= -1;
 static uint32_t CAD_HW_DEVICE_ID_FM_DIGITAL_BT_A2DP_SPKR = -1;
@@ -196,7 +197,9 @@ AudioHardware::AudioHardware():
                 CHECK_FOR(I2S_TX);
 #ifdef VEE3_FM_DIRECT
                 CHECK_FOR(FM_DIGITAL_HEADSET_SPKR_STEREO);
+                CHECK_FOR(FM_DIGITAL_HEADSET_MIC);
                 CHECK_FOR(FM_DIGITAL_SPEAKER_PHONE_MONO);
+                CHECK_FOR(FM_DIGITAL_SPEAKER_PHONE_MIC);
                 CHECK_FOR(LP_FM_HEADSET_SPKR_STEREO_RX);
                 CHECK_FOR(LP_FM_HEADSET_SPKR_STEREO_PLUS_HEADSET_SPKR_STEREO_RX);
 #endif
@@ -789,6 +792,28 @@ status_t AudioHardware::setMasterVolume(float v)
     return -1;
 }
 
+#ifdef VEE3_FM_DIRECT
+static bool sFmPatchAnalog = false;
+
+// The other end of the FM route. In digital mode the samples of the FM chip come in
+// through an endpoint of their own; the kernel has the one for the headset
+// (FM_DIGITAL_HEADSET_MIC) only on V1, as in the sources of LG. In analog mode the
+// stock HAL uses none. debug.vee3.fm.tx=0 uses none in digital mode too.
+static uint32_t fmTxEndpoint(uint32_t device)
+{
+    char value[PROPERTY_VALUE_MAX];
+    property_get("debug.vee3.fm.tx", value, "1");
+    const uint32_t tx = device == SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE ?
+            CAD_HW_DEVICE_ID_FM_DIGITAL_SPEAKER_PHONE_MIC :
+            CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_MIC;
+    // Without the endpoint for the headset, keep to what Vee3 always did.
+    if (sFmPatchAnalog || value[0] == '0' ||
+        CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_MIC == (uint32_t)-1)
+        return CAD_HW_DEVICE_ID_NONE;
+    return tx;
+}
+#endif
+
 static status_t do_route_audio_rpc(uint32_t device, bool ear_mute,
         bool mic_mute, int m7xsnddriverfd)
 {
@@ -877,12 +902,16 @@ static status_t do_route_audio_rpc(uint32_t device, bool ear_mute,
         ALOGV("In SND_DEVICE_FM_ANALOG_STEREO_HEADSET");
     } else if (device == SND_DEVICE_FM_DIGITAL_STEREO_HEADSET) {
         args.device.rx_device = CAD_HW_DEVICE_ID_FM_DIGITAL_HEADSET_SPKR_STEREO;
+#ifdef VEE3_FM_DIRECT
+        args.device.tx_device = fmTxEndpoint(device);
+#else
         args.device.tx_device = CAD_HW_DEVICE_ID_NONE;
+#endif
         ALOGV("In SND_DEVICE_FM_DIGITAL_STEREO_HEADSET");
     } else if (device == SND_DEVICE_FM_DIGITAL_SPEAKER_PHONE) {
         args.device.rx_device = CAD_HW_DEVICE_ID_FM_DIGITAL_SPEAKER_PHONE_MONO;
 #ifdef VEE3_FM_DIRECT
-        args.device.tx_device = CAD_HW_DEVICE_ID_NONE; // As in the stock HAL.
+        args.device.tx_device = fmTxEndpoint(device);
 #else
         args.device.tx_device = CAD_HW_DEVICE_ID_FM_DIGITAL_SPEAKER_PHONE_MIC;
 #endif
@@ -958,8 +987,7 @@ static bool fmAnalogSelected()
 
 // Route owned by the active patch. Analog FM has no /dev/msm_fm session:
 // mFmPatchFd then holds a /dev/null placeholder that only means "patch active".
-static uint32_t sFmPatchDevice = -1;
-static bool sFmPatchAnalog = false;
+static uint32_t sFmPatchDevice = -1; // See also sFmPatchAnalog.
 
 // The app holds an AudioPatch. The route itself may be suspended meanwhile by a
 // call, a capture, the output device or volume 0; doRouting() resumes it.
@@ -1082,14 +1110,14 @@ status_t AudioHardware::startFmPatch_l(uint32_t route)
         return INVALID_OPERATION;
     }
 
-    // TX is NONE.
     // FM I2S pinmux is owned by the kernel Tavarua driver, not raw I2C here.
     const int seq = fmSequence();
     const bool closed = seq != 2;
     usleep(kFmPreRouteUs);
+    sFmPatchAnalog = analog; // fmTxEndpoint() depends on it
+    const uint32_t tx_dev = analog ? CAD_HW_DEVICE_ID_NONE : fmTxEndpoint(route);
     status_t rc = do_route_audio_rpc(route, closed, closed, m7xsnddriverfd);
     sFmPatchDevice = route;
-    sFmPatchAnalog = analog;
     if (rc == NO_ERROR && mFmPatchFd < 0) {
         mFmPatchFd = ::open(analog ? "/dev/null" : "/dev/msm_fm", O_RDWR);
         if (mFmPatchFd < 0)
@@ -1108,7 +1136,7 @@ status_t AudioHardware::startFmPatch_l(uint32_t route)
     // The stock HAL sets the volume on the current route, after the route.
     sFmGain = fmGain(analog);
     if (rc == NO_ERROR)
-        rc = set_volume_rpc(rx_dev, CAD_HW_DEVICE_ID_NONE, SND_METHOD_VOICE,
+        rc = set_volume_rpc(rx_dev, tx_dev, SND_METHOD_VOICE,
                             sFmGain, m7xsnddriverfd);
     if (rc != NO_ERROR) {
         ALOGE("FM66: hardware patch failed rc=%d", rc);
@@ -1118,7 +1146,7 @@ status_t AudioHardware::startFmPatch_l(uint32_t route)
     }
     mCurSndDevice = route;
     ALOGI("FM73: hardware patch active (chip %s) rx=%u tx=%u seq=%d gain=%u pcm=%d",
-          analog ? "analog" : "digital", rx_dev, CAD_HW_DEVICE_ID_NONE,
+          analog ? "analog" : "digital", rx_dev, tx_dev,
           seq, sFmGain, !checkOutputStandby());
     return NO_ERROR;
 }
@@ -1203,7 +1231,7 @@ void AudioHardware::setFmParameters(AudioParameter &param)
               mFmPatchFd >= 0);
         if (sFmVolume > 0 && mFmPatchFd >= 0 && fmGain(sFmPatchAnalog) != sFmGain) {
             sFmGain = fmGain(sFmPatchAnalog);
-            set_volume_rpc(fmRxEndpoint(sFmPatchDevice), CAD_HW_DEVICE_ID_NONE,
+            set_volume_rpc(fmRxEndpoint(sFmPatchDevice), fmTxEndpoint(sFmPatchDevice),
                            SND_METHOD_VOICE, sFmGain, m7xsnddriverfd);
         }
         // When the speaker is turned off, the output change that follows moves the

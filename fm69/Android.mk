@@ -1,5 +1,5 @@
 LOCAL_PATH := $(call my-dir)
-ifeq ($(TARGET_DEVICE),vee3)
+ifneq ($(filter v1 vee3,$(TARGET_DEVICE)),)
 include $(CLEAR_VARS)
 LOCAL_MODULE := vee3_fm_loader
 LOCAL_SRC_FILES := loader.c

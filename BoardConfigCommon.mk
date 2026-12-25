@@ -85,7 +85,7 @@ BOARD_USES_LEGACY_ALSA_AUDIO := true
 
 # FM Radio (Qualcomm Tavarua)
 BOARD_HAVE_QCOM_FM := true
-ifeq ($(TARGET_DEVICE),vee3)
+ifneq ($(filter v1 vee3,$(TARGET_DEVICE)),)
 TARGET_QCOM_NO_FM_FIRMWARE := false
 TARGET_FM_LEGACY_PATCHLOADER := true
 BOARD_SEPOLICY_DIRS += device/lge/msm7x27a-common/sepolicy-fm69

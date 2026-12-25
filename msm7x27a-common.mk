@@ -46,11 +46,14 @@ PRODUCT_COPY_FILES += \
     device/lge/msm7x27a-common/rootdir/root/init.lge.usb.rc:root/init.lge.usb.rc
 
 # Common audio policy and media codecs
-ifneq ($(filter cm_vee3 lineage_vee3,$(TARGET_PRODUCT)),)
+ifneq ($(filter cm_v1 cm_vee3 lineage_v1 lineage_vee3,$(TARGET_PRODUCT)),)
 DEVICE_PACKAGE_OVERLAYS += device/lge/msm7x27a-common/overlay-vee3-fm
 PRODUCT_PACKAGES += vee3_fm_loader
+ifneq ($(filter cm_vee3 lineage_vee3,$(TARGET_PRODUCT)),)
 # As in the stock LG-E425f build.prop. fm_qsoc_patches needs it for the DAC.
+# V1 uses the digital path: LG builds its kernel with CONFIG_LGE_ADUIO_FM_DIGITAL.
 PRODUCT_PROPERTY_OVERRIDES += ro.fm.analogpath.supported=true
+endif
 PRODUCT_COPY_FILES += \
     vendor/lge/vee3/proprietary/bin/fm_qsoc_patches_vee3:system/bin/fm_qsoc_patches_vee3
 

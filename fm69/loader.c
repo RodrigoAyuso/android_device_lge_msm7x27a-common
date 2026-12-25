@@ -50,13 +50,26 @@ int main(void)
     const int dac = prop_equals("hw.fm.mode", "config_dac");
     const long limit_ms = dac ? 3000L : 7000L;
 
-    if (!prop_equals("ro.product.device", "vee3") ||
+    if ((!prop_equals("ro.product.device", "vee3") &&
+         !prop_equals("ro.product.device", "v1")) ||
         !prop_equals("ro.board.platform", "msm7x27a") ||
-        !prop_equals("hw.fm.version", "67240453") ||
         (!dac && !prop_equals("hw.fm.mode", "normal")) ||
         !prop_equals("hw.fm.init", "0")) {
-        ALOGE("Refusing loader: unexpected device, chip or state");
+        ALOGE("Refusing loader: unexpected device or state");
         return 1;
+    }
+
+    /* The downloader only knows this revision. The others work with the firmware
+     * they have in ROM, as they did before there was a loader. */
+    if (!prop_equals("hw.fm.version", "67240453")) {
+        char version[PROPERTY_VALUE_MAX];
+        property_get("hw.fm.version", version, "unknown");
+        if (dac) {
+            ALOGE("No DAC configuration for chip %s", version);
+            return 1;
+        }
+        ALOGW("No patches for chip %s; using its own firmware", version);
+        return property_set("hw.fm.init", "1") != 0;
     }
 
     /* Do not follow links or modify non-regular calibration files. */
