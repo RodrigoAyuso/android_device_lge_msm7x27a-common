@@ -1088,13 +1088,10 @@ void AudioHardware::stopFmPatch_l()
 {
     if (mFmPatchFd < 0)
         return;
-    // Analog: the caller selects the normal route next; a muted call here would
-    // only overlap with it in the modem.
-    if (!sFmPatchAnalog) {
-        do_route_audio_rpc(sFmPatchDevice, true, true, m7xsnddriverfd);
-        if (ioctl(mFmPatchFd, AUDIO_STOP, 0) < 0)
-            ALOGW("FM66: AUDIO_STOP failed: %d", errno);
-    }
+    // The caller selects the normal route next, after the session is closed, as in
+    // the stock HAL; a muted call here would only overlap with it in the modem.
+    if (!sFmPatchAnalog && ioctl(mFmPatchFd, AUDIO_STOP, 0) < 0)
+        ALOGW("FM66: AUDIO_STOP failed: %d", errno);
     sFmPatchDevice = -1;
     sFmPatchAnalog = false;
     ::close(mFmPatchFd);
@@ -1117,17 +1114,22 @@ status_t AudioHardware::startFmPatch_l(uint32_t route)
     // FM I2S pinmux is owned by the kernel Tavarua driver, not raw I2C here.
     const int seq = fmSequence();
     const bool closed = seq != 2;
-    usleep(kFmPreRouteUs);
+    status_t rc = NO_ERROR;
     sFmPatchAnalog = analog; // fmTxEndpoint() depends on it
     const uint32_t tx_dev = analog ? CAD_HW_DEVICE_ID_NONE : fmTxEndpoint(route);
-    status_t rc = do_route_audio_rpc(route, closed, closed, m7xsnddriverfd);
-    sFmPatchDevice = route;
-    if (rc == NO_ERROR && mFmPatchFd < 0) {
+    // The session first and the route after it, 50 ms later: the order of the stock
+    // HAL of the LG-E410 (enableFM(), then doAudioRouteOrMute()).
+    if (mFmPatchFd < 0) {
         mFmPatchFd = ::open(analog ? "/dev/null" : "/dev/msm_fm", O_RDWR);
         if (mFmPatchFd < 0)
             rc = -errno;
         else if (!analog && ioctl(mFmPatchFd, AUDIO_START, 0) < 0)
             rc = -errno;
+    }
+    if (rc == NO_ERROR) {
+        usleep(kFmPreRouteUs);
+        rc = do_route_audio_rpc(route, closed, closed, m7xsnddriverfd);
+        sFmPatchDevice = route;
     }
 
     if (rc == NO_ERROR) {

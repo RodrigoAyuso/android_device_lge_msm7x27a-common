@@ -53,9 +53,13 @@ ifneq ($(filter cm_vee3 lineage_vee3,$(TARGET_PRODUCT)),)
 # As in the stock LG-E425f build.prop. fm_qsoc_patches needs it for the DAC.
 # V1 uses the digital path: LG builds its kernel with CONFIG_LGE_ADUIO_FM_DIGITAL.
 PRODUCT_PROPERTY_OVERRIDES += ro.fm.analogpath.supported=true
-endif
 PRODUCT_COPY_FILES += \
     vendor/lge/vee3/proprietary/bin/fm_qsoc_patches_vee3:system/bin/fm_qsoc_patches_vee3
+else
+# The same program, with the patches of the WCN2243 2.1 from the stock LG-E410.
+PRODUCT_COPY_FILES += \
+    vendor/lge/v1/proprietary/bin/fm_qsoc_patches_v1:system/bin/fm_qsoc_patches_vee3
+endif
 
 PRODUCT_COPY_FILES += device/lge/msm7x27a-common/rootdir/system/etc/audio_policy_vee3_fm.conf:system/etc/audio_policy.conf
 else
