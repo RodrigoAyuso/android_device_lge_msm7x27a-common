@@ -18,6 +18,9 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
   the Tavarua chip and runs fm_dl in config_dac mode before tuning, in the same
   order as the stock LG-E425f 4.1.2 software. debug.vee3.fm.analog=0|1 overrides
   it in libfmjni and in the audio HAL. Without the property nothing changes.
+- hardware_qcom_fm/0002-fm-do-not-lose-events-or-the-device.patch: check the
+  state before waiting for the end of a tuning, seek or scan, and close the
+  device and its event thread after a failed power up.
 - apps_FMRadio/0001-fm-play-through-hardware-patch-only.patch: when the audio
   HAL cannot capture the tuner, FmService uses only the hardware patch, for the
   headset and for the speaker, instead of an AudioRecord that is never

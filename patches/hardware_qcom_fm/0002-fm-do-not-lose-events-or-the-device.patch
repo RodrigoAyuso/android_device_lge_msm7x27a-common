@@ -1,0 +1,115 @@
+From: msm7x27a-common <noreply@localhost>
+Subject: [PATCH] fm: do not lose the end of an operation, nor the device
+
+Tuning, seeking and scanning start the operation and only then begin to wait for
+the event that ends it. On a busy single core the event comes first, nobody is
+waiting, and the operation fails by timeout although it was done. When that happens
+to the first tuning the radio is powered down.
+
+After such a failure the event thread was still taken for a running one, so the next
+power up returned success with the radio off, and the device stayed open, so that
+nothing worked until the process was killed.
+
+Check the state before waiting, and leave everything clean when powering down.
+
+diff --git a/libfm_jni/FmRadioController.h b/libfm_jni/FmRadioController.h
+--- a/libfm_jni/FmRadioController.h
++++ b/libfm_jni/FmRadioController.h
+@@ -80,6 +80,7 @@
+         void handle_rt_plus_event(void);
+         void handle_ert_event(void);
+         void handle_af_jmp_event(void);
++        void stop_event_listener();
+         void set_fm_state(int state);
+         struct timespec set_time_out(int secs);
+         int GetStationList(uint16_t *scan_tbl, int *max_cnt);
+diff --git a/libfm_jni/FmRadioController.cpp b/libfm_jni/FmRadioController.cpp
+--- a/libfm_jni/FmRadioController.cpp
++++ b/libfm_jni/FmRadioController.cpp
+@@ -83,9 +83,23 @@
+         FmIoctlsInterface::set_control(fd_driver,
+                         V4L2_CID_PRV_STATE, FM_DEV_NONE);
+     }
+-    if(event_listener_thread != 0) {
++    stop_event_listener();
++}
++
++// Join the event thread and close the device, which only one process can open and
++// which the thread leaves open unless it gets the disabled event. Clear the thread
++// too, or the next power up takes it for a running one.
++void FmRadioController :: stop_event_listener()
++{
++    if (event_listener_thread != 0) {
+         event_listener_canceled = true;
+         pthread_join(event_listener_thread, NULL);
++        event_listener_thread = 0;
++        event_listener_canceled = false;
++    }
++    if (fd_driver >= 0) {
++        close(fd_driver);
++        fd_driver = -1;
+     }
+ }
+ 
+@@ -322,10 +336,7 @@
+     FmIoctlsInterface::set_control(fd_driver,
+                                      V4L2_CID_PRV_STATE, FM_DEV_NONE);
+ close_fd:
+-    event_listener_canceled = true;
+-    pthread_join(event_listener_thread, NULL);
+-    close(fd_driver);
+-    fd_driver = -1;
++    stop_event_listener();
+     set_fm_state(FM_OFF);
+ 
+     ALOGD("%s, [ret=%d]\n", __func__, ret);
+@@ -342,11 +353,8 @@
+         FmIoctlsInterface::set_control(fd_driver,
+                         V4L2_CID_PRV_STATE, FM_DEV_NONE);
+     }
+-    if(event_listener_thread != 0) {
+-        ALOGD("%s, event_listener_thread cancelled\n", __func__);
+-        event_listener_canceled = true;
+-        pthread_join(event_listener_thread, NULL);
+-    }
++    stop_event_listener();
++    set_fm_state(FM_OFF);
+     ALOGD("%s, [ret=%d]\n", __func__, ret);
+     return ret;
+ }
+@@ -368,9 +376,14 @@
+                                              freq);
+         if(ret == FM_SUCCESS) {
+            ALOGI("FM set frequency command set successfully\n");
++           // The event may come before the wait starts: check the state.
+            pthread_mutex_lock(&mutex_tune_compl_cond);
+            ts = set_time_out(TUNE_EVENT_TIMEOUT);
+-           ret = pthread_cond_timedwait(&tune_compl_cond, &mutex_tune_compl_cond, &ts);
++           while (cur_fm_state == FM_TUNE_IN_PROGRESS && ret == 0)
++               ret = pthread_cond_timedwait(&tune_compl_cond, &mutex_tune_compl_cond, &ts);
++           ret = cur_fm_state == FM_ON ? FM_SUCCESS : FM_FAILURE;
++           if (cur_fm_state == FM_TUNE_IN_PROGRESS)
++               set_fm_state(FM_ON);
+            pthread_mutex_unlock(&mutex_tune_compl_cond);
+         }else {
+            if((cur_fm_state != FM_OFF)) {
+@@ -426,7 +439,8 @@
+     }
+     pthread_mutex_lock(&mutex_seek_compl_cond);
+     ts = set_time_out(SEEK_COMPL_TIMEOUT);
+-    ret = pthread_cond_timedwait(&seek_compl_cond, &mutex_seek_compl_cond, &ts);
++    while (cur_fm_state == SEEK_IN_PROGRESS && !seek_scan_canceled && ret == 0)
++        ret = pthread_cond_timedwait(&seek_compl_cond, &mutex_seek_compl_cond, &ts);
+     pthread_mutex_unlock(&mutex_seek_compl_cond);
+     if ((cur_fm_state != SEEK_IN_PROGRESS) && !seek_scan_canceled) {
+         ALOGI("Seek completed without timeout\n");
+@@ -791,7 +805,8 @@
+         pthread_mutex_lock(&mutex_scan_compl_cond);
+         ts = set_time_out(SCAN_COMPL_TIMEOUT);
+         ALOGI("Wait for Scan Timeout or scan complete");
+-        ret = pthread_cond_timedwait(&scan_compl_cond, &mutex_scan_compl_cond, &ts);
++        while (cur_fm_state == SCAN_IN_PROGRESS && !seek_scan_canceled && ret == 0)
++            ret = pthread_cond_timedwait(&scan_compl_cond, &mutex_scan_compl_cond, &ts);
+         ALOGI("Scan complete or timedout");
+         pthread_mutex_unlock(&mutex_scan_compl_cond);
+         if (cur_fm_state == FM_ON && !seek_scan_canceled) {
