@@ -30,3 +30,15 @@
 
 # The hardware JPEG DSP node is separate from generic device nodes.
 /dev/adsp/JPEGTASK                      u:object_r:lge_jpeg_device:s0
+
+# Sensor log, partitions of the maker, video tasks of the DSP and calibration of the radio
+/data/sensor\.log    u:object_r:lge_sensors_data_file:s0
+/dev/block/mmcblk0p10    u:object_r:modem_efs_partition_device:s0
+/dev/block/mmcblk0p11    u:object_r:modem_efs_partition_device:s0
+/dev/block/mmcblk0p15    u:object_r:lge_vendor_block_device:s0
+/dev/block/mmcblk0p18    u:object_r:lge_vendor_block_device:s0
+/dev/block/mmcblk0p23    u:object_r:lge_vendor_block_device:s0
+/dev/block/mmcblk0p25    u:object_r:lge_vendor_block_device:s0
+/dev/adsp/VIDEOTASK      u:object_r:lge_video_dsp_device:s0
+/dev/adsp/VIDEOENCTASK   u:object_r:lge_video_dsp_device:s0
+/data/radio(/.*)?        u:object_r:radio_data_file:s0
