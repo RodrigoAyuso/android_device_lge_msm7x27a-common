@@ -1,0 +1,56 @@
+Subject: [PATCH] surfaceflinger: prime only the common shaders on low RAM devices
+
+SurfaceFlinger compiles 26 programs before it starts the boot animation, which takes
+4.5 seconds on an Adreno 200. Compile the 5 that layers normally use. The rest are
+generated the first time that they are needed, as those with a color matrix always were.
+
+---
+diff --git a/services/surfaceflinger/RenderEngine/ProgramCache.cpp b/services/surfaceflinger/RenderEngine/ProgramCache.cpp
+index 33ff7d0c9..bc3b2ca2a 100644
+--- a/services/surfaceflinger/RenderEngine/ProgramCache.cpp
++++ b/services/surfaceflinger/RenderEngine/ProgramCache.cpp
+@@ -19,6 +19,7 @@
+ #include <GLES2/gl2.h>
+ #include <GLES2/gl2ext.h>
+ 
++#include <cutils/properties.h>
+ #include <utils/String8.h>
+ 
+ #include "ProgramCache.h"
+@@ -95,6 +96,12 @@ void ProgramCache::primeCache() {
+     // Prime the cache for all combinations of the above masks,
+     // leaving off the experimental color matrix mask options.
+ 
++    // The boot animation waits for this. On low RAM devices, whose GPU compiler
++    // is slow too, prime only what the usual layers need: an external texture
++    // with premultiplied alpha, and the dim layer. useProgram() generates the
++    // others the first time that something needs them.
++    const bool commonOnly = property_get_bool("ro.config.low_ram", false);
++
+     nsecs_t timeBefore = systemTime();
+     for (uint32_t keyVal = 0; keyVal <= keyMask; keyVal++) {
+         Key shaderKey;
+@@ -105,6 +112,14 @@ void ProgramCache::primeCache() {
+             tex != Key::TEXTURE_2D) {
+             continue;
+         }
++        if (commonOnly) {
++            const uint32_t blending = keyVal & ~Key::TEXTURE_MASK;
++            const bool dim = tex == Key::TEXTURE_OFF && blending == Key::BLEND_PREMULT;
++            const bool layer = tex == Key::TEXTURE_EXT && (blending & Key::BLEND_PREMULT);
++            if (!dim && !layer) {
++                continue;
++            }
++        }
+         Program* program = mCache.valueFor(shaderKey);
+         if (program == NULL) {
+             program = generateProgram(shaderKey);
+@@ -119,7 +134,7 @@ void ProgramCache::primeCache() {
+         0x01000015,
+         0x01000011,
+     };
+-    for (size_t i=0; i<sizeof(blurringKeys)/sizeof(blurringKeys[0]); ++i) {
++    for (size_t i=0; !commonOnly && i<sizeof(blurringKeys)/sizeof(blurringKeys[0]); ++i) {
+         Key shaderKey;
+         shaderKey.set(blurringKeys[i], blurringKeys[i]);
+         Program* program = mCache.valueFor(shaderKey);

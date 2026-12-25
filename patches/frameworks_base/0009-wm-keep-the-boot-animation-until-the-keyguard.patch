@@ -1,0 +1,65 @@
+Subject: [PATCH] wm: keep the boot animation until there is a keyguard to show
+
+The policy gives the keyguard one second to draw. When SystemUI starts that slowly the
+boot animation ended on a black screen, about 20 seconds before the lock screen on a
+Cortex-A5. On low RAM devices wait for the window that shows the keyguard, or for the
+status bar without one, and allow 60 seconds instead of 30 before giving up. What waits
+for the end of the animation, such as the launcher, no longer competes with SystemUI.
+
+---
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index cbfe49a1649..80ba8760cbd 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -192,6 +192,7 @@ import static android.view.WindowManager.LayoutParams.LAST_APPLICATION_WINDOW;
+ import static android.view.WindowManager.LayoutParams.LAST_SUB_WINDOW;
+ import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_COMPATIBLE_WINDOW;
+ import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_HIDE_NON_SYSTEM_OVERLAY_WINDOWS;
++import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_KEYGUARD;
+ import static android.view.WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
+ import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION;
+ import static android.view.WindowManager.LayoutParams.TYPE_APPLICATION_STARTING;
+@@ -5980,8 +5981,9 @@ public class WindowManagerService extends IWindowManager.Stub
+             mSystemBooted = true;
+             hideBootMessagesLocked();
+             // If the screen still doesn't come up after 30 seconds, give
+-            // up and turn it on.
+-            mH.sendEmptyMessageDelayed(H.BOOT_TIMEOUT, 30*1000);
++            // up and turn it on. SystemUI can need longer on low RAM devices.
++            mH.sendEmptyMessageDelayed(H.BOOT_TIMEOUT,
++                    ActivityManager.isLowRamDeviceStatic() ? 60*1000 : 30*1000);
+         }
+ 
+         mPolicy.systemBooted();
+@@ -6036,6 +6038,11 @@ public class WindowManagerService extends IWindowManager.Stub
+                 com.android.internal.R.bool.config_enableWallpaperService)
+                 && !mOnlyCore;
+         boolean haveKeyguard = true;
++        // The policy only gives the keyguard one second to draw. On a slow device SystemUI
++        // is still building its windows by then, and the boot animation would leave a black
++        // screen behind, so look for the window that shows the keyguard.
++        boolean waitForKeyguardWindow = mSystemBooted && !mOnlyCore
++                && ActivityManager.isLowRamDeviceStatic();
+         // TODO(multidisplay): Expand to all displays?
+         final WindowList windows = getDefaultWindowListLocked();
+         final int N = windows.size();
+@@ -6054,6 +6061,10 @@ public class WindowManagerService extends IWindowManager.Stub
+                     haveWallpaper = true;
+                 } else if (w.mAttrs.type == TYPE_STATUS_BAR) {
+                     haveKeyguard = mPolicy.isKeyguardDrawnLw();
++                    if ((w.mAttrs.privateFlags & PRIVATE_FLAG_KEYGUARD) != 0
++                            || !mPolicy.isKeyguardShowingOrOccluded()) {
++                        waitForKeyguardWindow = false;
++                    }
+                 }
+             }
+         }
+@@ -6075,7 +6086,7 @@ public class WindowManagerService extends IWindowManager.Stub
+         // normally, don't do so until we have the application and
+         // wallpaper.
+         if (mSystemBooted && ((!haveApp && !haveKeyguard) ||
+-                (wallpaperEnabled && !haveWallpaper))) {
++                (wallpaperEnabled && !haveWallpaper) || waitForKeyguardWindow)) {
+             return true;
+         }
+ 

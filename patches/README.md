@@ -67,6 +67,12 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
   ro.config.low_ram=true, receivers get 45 seconds in the first three minutes, so
   that SystemUI is not killed while it starts. Ordered broadcasts no longer wait for
   the receivers of a process that died.
+- frameworks_base/0009-wm-keep-the-boot-animation-until-the-keyguard.patch: with
+  ro.config.low_ram=true, the boot animation stays until the lock screen can be seen
+  (60 seconds at most), instead of ending on a black screen.
+- frameworks_native/0002-surfaceflinger-prime-fewer-shaders-on-low-ram.patch: with
+  ro.config.low_ram=true, SurfaceFlinger compiles 5 shaders instead of 26 before the
+  boot animation. The others are compiled when something needs them.
 - frameworks_av/0005-camera-skip-flash-search-without-flash.patch: the same in the
   camera service, with ro.camera.no_flash_units=true.
 - opt_telephony/0001-sms-handle-missing-default-app.patch: CellBroadcastReceiver no
