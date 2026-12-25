@@ -1033,14 +1033,14 @@ static uint32_t fmRxEndpoint(uint32_t device)
 }
 
 // The music mixer volume cannot control a direct path; the app sends the level.
+// The range is 0 to 15 for analog and digital, as in setFmVolume() of the stock HAL.
 // debug.vee3.fm.volume=1..15 overrides it.
-static uint32_t fmGain(bool analog)
+static uint32_t fmGain()
 {
     char value[PROPERTY_VALUE_MAX];
     property_get("debug.vee3.fm.volume", value, "");
     int volume = value[0] ? atoi(value) : sFmVolume;
     if (volume > 15) volume = 15;
-    if (!analog) volume = (volume * 5 + 7) / 15;
     if (volume < 1) volume = 1;
     return static_cast<uint32_t>(volume);
 }
@@ -1138,7 +1138,7 @@ status_t AudioHardware::startFmPatch_l(uint32_t route)
         }
     }
     // The stock HAL sets the volume on the current route, after the route.
-    sFmGain = fmGain(analog);
+    sFmGain = fmGain();
     if (rc == NO_ERROR)
         rc = set_volume_rpc(rx_dev, tx_dev, SND_METHOD_VOICE,
                             sFmGain, m7xsnddriverfd);
@@ -1243,8 +1243,8 @@ void AudioHardware::setFmParameters(AudioParameter &param)
         }
         ALOGI("FM73: volume=%d speaker=%d active=%d", sFmVolume, sFmSpeaker,
               mFmPatchFd >= 0);
-        if (sFmVolume > 0 && mFmPatchFd >= 0 && fmGain(sFmPatchAnalog) != sFmGain) {
-            sFmGain = fmGain(sFmPatchAnalog);
+        if (sFmVolume > 0 && mFmPatchFd >= 0 && fmGain() != sFmGain) {
+            sFmGain = fmGain();
             set_volume_rpc(fmRxEndpoint(sFmPatchDevice), fmTxEndpoint(sFmPatchDevice),
                            SND_METHOD_VOICE, sFmGain, m7xsnddriverfd);
         }
