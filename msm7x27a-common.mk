@@ -309,6 +309,15 @@ PRODUCT_PROPERTY_OVERRIDES += \
 # time that video and games need. Larger ones still wait for the background job.
 PRODUCT_PROPERTY_OVERRIDES += pm.dexopt.install-small-mb=30
 
+# Messages of the prebuilt libraries that repeat at every boot and tell nothing
+PRODUCT_PROPERTY_OVERRIDES += \
+    log.tag.VENC_OMX=S \
+    log.tag.VENC_ENC=S \
+    log.tag.OMXClient=W \
+    log.tag.MediaPlayerService=W \
+    log.tag.android_hardware_fm=W \
+    log.tag.linker=E
+
 # Keep fewer idle processes: with about 414 MB of RAM the default of 32 (16 of
 # them empty) fills zRAM and leaves the foreground app thrashing its file pages.
 PRODUCT_PROPERTY_OVERRIDES += \
