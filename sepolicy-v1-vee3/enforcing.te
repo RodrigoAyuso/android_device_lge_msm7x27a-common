@@ -46,3 +46,9 @@ dontaudit untrusted_app sysfs_zram:file r_file_perms;
 dontaudit priv_app cache_private_backup_file:dir getattr;
 dontaudit { system_app surfaceflinger bootanim } shell_data_file:dir search;
 dontaudit debuggerd app_data_file:file r_file_perms;
+
+# The jemalloc of crDroid asks the kernel whether it overcommits, in every process. When
+# it is refused it maps and unmaps each chunk with more care, and more system calls.
+type proc_overcommit_memory, fs_type;
+allow domain proc_overcommit_memory:file r_file_perms;
+allow init proc_overcommit_memory:file w_file_perms;
