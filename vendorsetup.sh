@@ -1,4 +1,4 @@
-# Loaded by build/envsetup.sh on LineageOS 14.1.
+# Loaded by build/envsetup.sh on crDroid 7.1.
 # Explicitly apply device-carried patches; envsetup itself does not edit sources.
 function msm7x27a_apply_patches() {
     local top

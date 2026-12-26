@@ -1,17 +1,18 @@
-# Device-carried LineageOS 14.1 patches
+# Device-carried crDroid 7.1 patches
 
 These patches are maintained in the common device tree and applied explicitly
 to the target working trees after repo sync. They are not runtime init scripts.
 Sourcing build/envsetup.sh does not apply patches or create commits.
 
+This is the branch for crDroid (crdroid-classic, 7.1). Two of the patches for LineageOS
+14.1 (branch cm-14.1) are not here because crDroid already has the same change: the
+address of reflected methods in the ART image writer, and the priority of the processes
+that the zygote forks.
+
 ## Patches
 
 - system_bt/0001-bt-warn-if-controller-misses-read-encryption-key-size.patch:
   existing Bluetooth controller compatibility patch, unchanged.
-- art/0001-fix-reflected-method-image-address.patch: correct reflected Method
-  and Constructor native addresses in split ART boot images. It reuses
-  ImageWriter::GetImageMethodAddress() so the relocation uses the owning image
-  instead of the first image's base.
 
 - hardware_qcom_fm/0001-fm-select-analog-audio-path.patch: with
   ro.fm.analogpath.supported=true (vee3), libfm_jni selects the analog path of
@@ -55,8 +56,6 @@ Sourcing build/envsetup.sh does not apply patches or create commits.
 - system_netd/0001-netd-start-with-fewer-iptables-runs.patch: the same firewall rules
   with about half of the iptables processes, and a higher priority for netd, because
   system_server waits for it when it starts.
-- frameworks_base/0005-zygote-reset-priority-before-fork.patch: apps and
-  system_server do not inherit the priority of the zygote.
 - frameworks_base/0006-systemui-do-not-look-for-a-missing-flash.patch: without
   FEATURE_CAMERA_FLASH, SystemUI no longer opens the cameras when it starts, which
   could end in an ANR and a restart of SystemUI.

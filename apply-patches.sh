@@ -17,11 +17,10 @@ if (( $# != 0 )); then
 fi
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 top="$(cd "$script_dir/../../.." && pwd)"
-projects=("system/bt" "art" "hardware/qcom/fm" "hardware/qcom/fm" "packages/apps/FMRadio" "frameworks/native" "frameworks/av" "frameworks/base" "frameworks/base" "frameworks/av" "frameworks/av" "external/libavc" "frameworks/base" "frameworks/av" "frameworks/base" "bionic" "system/core" "system/netd" "frameworks/base" "frameworks/base" "frameworks/av" "frameworks/opt/telephony" "frameworks/base" "frameworks/base" "frameworks/base" "frameworks/native")
-targets=("device/src/controller.c" "compiler/image_writer.cc" "libfm_jni/FmRadioController.cpp" "libfm_jni/FmRadioController.h" "src/com/android/fmradio/FmService.java" "libs/gui/Android.mk" "media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp" "services/core/java/com/android/server/am/ActivityManagerService.java" "core/java/android/view/WindowManagerGlobal.java" "media/libstagefright/codecs/avcdec/SoftAVCDec.cpp" "media/libstagefright/codecs/on2/dec/SoftVPX.cpp" "decoder/ih264d_process_pslice.c" "services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java" "media/libstagefright/ACodec.cpp" "services/core/java/com/android/server/BluetoothManagerService.java" "libc/arch-arm/cortex-a9/bionic/memset.S" "init/service.cpp" "server/BandwidthController.cpp" "core/java/com/android/internal/os/Zygote.java" "packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightController.java" "services/camera/libcameraservice/CameraFlashlight.cpp" "src/java/com/android/internal/telephony/SmsApplication.java" "cmds/bootanimation/BootAnimation.cpp" "services/core/java/com/android/server/am/BroadcastQueue.java" "services/core/java/com/android/server/wm/WindowManagerService.java" "services/surfaceflinger/RenderEngine/ProgramCache.cpp")
+projects=("system/bt" "hardware/qcom/fm" "hardware/qcom/fm" "packages/apps/FMRadio" "frameworks/native" "frameworks/av" "frameworks/base" "frameworks/base" "frameworks/av" "frameworks/av" "external/libavc" "frameworks/base" "frameworks/av" "frameworks/base" "bionic" "system/core" "system/netd" "frameworks/base" "frameworks/av" "frameworks/opt/telephony" "frameworks/base" "frameworks/base" "frameworks/base" "frameworks/native")
+targets=("device/src/controller.c" "libfm_jni/FmRadioController.cpp" "libfm_jni/FmRadioController.h" "src/com/android/fmradio/FmService.java" "libs/gui/Android.mk" "media/libstagefright/codecs/vorbis/dec/SoftVorbis.cpp" "services/core/java/com/android/server/am/ActivityManagerService.java" "core/java/android/view/WindowManagerGlobal.java" "media/libstagefright/codecs/avcdec/SoftAVCDec.cpp" "media/libstagefright/codecs/on2/dec/SoftVPX.cpp" "decoder/ih264d_process_pslice.c" "services/core/java/com/android/server/pm/PackageManagerServiceCompilerMapping.java" "media/libstagefright/ACodec.cpp" "services/core/java/com/android/server/BluetoothManagerService.java" "libc/arch-arm/cortex-a9/bionic/memset.S" "init/service.cpp" "server/BandwidthController.cpp" "packages/SystemUI/src/com/android/systemui/statusbar/policy/FlashlightController.java" "services/camera/libcameraservice/CameraFlashlight.cpp" "src/java/com/android/internal/telephony/SmsApplication.java" "cmds/bootanimation/BootAnimation.cpp" "services/core/java/com/android/server/am/BroadcastQueue.java" "services/core/java/com/android/server/wm/WindowManagerService.java" "services/surfaceflinger/RenderEngine/ProgramCache.cpp")
 patches=(
     "patches/system_bt/0001-bt-warn-if-controller-misses-read-encryption-key-size.patch"
-    "patches/art/0001-fix-reflected-method-image-address.patch"
     "patches/hardware_qcom_fm/0001-fm-select-analog-audio-path.patch"
     "patches/hardware_qcom_fm/0002-fm-do-not-lose-events-or-the-device.patch"
     "patches/apps_FMRadio/0001-fm-play-through-hardware-patch-only.patch"
@@ -38,7 +37,6 @@ patches=(
     "patches/bionic/0001-libc-arm-cortex-a9-keep-r3-in-small-memset.patch"
     "patches/system_core/0001-init-service-priority.patch"
     "patches/system_netd/0001-netd-start-with-fewer-iptables-runs.patch"
-    "patches/frameworks_base/0005-zygote-reset-priority-before-fork.patch"
     "patches/frameworks_base/0006-systemui-do-not-look-for-a-missing-flash.patch"
     "patches/frameworks_av/0005-camera-skip-flash-search-without-flash.patch"
     "patches/opt_telephony/0001-sms-handle-missing-default-app.patch"
@@ -49,7 +47,7 @@ patches=(
 )
 states=()
 
-# Keep the existing ART/BT patch contents and preparation rules.
+# Keep the existing BT patch contents and preparation rules.
 for i in "${!projects[@]}"; do
     repo="$top/${projects[$i]}"
     patch_file="$script_dir/${patches[$i]}"

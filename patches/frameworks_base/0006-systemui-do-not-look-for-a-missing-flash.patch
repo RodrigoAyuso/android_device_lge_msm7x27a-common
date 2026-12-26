@@ -11,7 +11,7 @@ index d307a4ceb78..12445249804 100644
 @@ -95,6 +95,10 @@ public class FlashlightController {
      }
  
-     private void tryInitCamera() {
+     public void tryInitCamera() {
 +        // The tile is not offered without a flash. Do not look for one either: with a HAL1
 +        // camera this opens every camera, long enough for an ANR when the system starts.
 +        if (!hasFlashlight()) return;

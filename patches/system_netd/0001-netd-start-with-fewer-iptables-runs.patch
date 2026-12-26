@@ -149,7 +149,7 @@ index 4fc6fd8..2398840 100644
 +++ b/server/netd.rc
 @@ -1,5 +1,6 @@
  service netd /system/bin/netd
-     class main
+     class core
 +    priority -10
      socket netd stream 0660 root system
      socket dnsproxyd stream 0660 root inet
