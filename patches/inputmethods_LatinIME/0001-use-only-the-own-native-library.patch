@@ -1,0 +1,32 @@
+Subject: [PATCH] LatinIME: use only the own native library
+
+libjni_latinimegoogle.so, which crDroid and GApps install for typing with gestures, uses
+sdiv. The Cortex-A5 does not have it, so the keyboard died with SIGILL as soon as it
+opened a dictionary, also when the file was left from another installation.
+
+---
+diff --git a/java/src/com/android/inputmethod/latin/utils/JniUtils.java b/java/src/com/android/inputmethod/latin/utils/JniUtils.java
+index 448a24990..1b5a7ae6e 100644
+--- a/java/src/com/android/inputmethod/latin/utils/JniUtils.java
++++ b/java/src/com/android/inputmethod/latin/utils/JniUtils.java
+@@ -25,15 +25,12 @@ public final class JniUtils {
+ 
+     public static boolean mHaveGestureLib = false;
+     static {
++        // Not JNI_LIB_NAME2: the library of Google, which crDroid and GApps install, divides
++        // with an instruction that the Cortex-A5 does not have.
+         try {
+-            System.loadLibrary(JniLibName.JNI_LIB_NAME2);
+-            mHaveGestureLib = true;
+-        } catch (UnsatisfiedLinkError ue) {
+-            try {
+-                System.loadLibrary(JniLibName.JNI_LIB_NAME);
+-            } catch (UnsatisfiedLinkError ule) {
+-                Log.e(TAG, "Could not load native library " + JniLibName.JNI_LIB_NAME, ule);
+-            }
++            System.loadLibrary(JniLibName.JNI_LIB_NAME);
++        } catch (UnsatisfiedLinkError ule) {
++            Log.e(TAG, "Could not load native library " + JniLibName.JNI_LIB_NAME, ule);
+         }
+     }
+ 

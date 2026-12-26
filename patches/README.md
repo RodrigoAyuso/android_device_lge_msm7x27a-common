@@ -30,6 +30,8 @@ crashes. A project can not be a patch, so add it to .repo/local_manifests:
 - art/0001-map-at-the-requested-address-on-new-host-kernels.patch: dex2oat can load
   the boot image on computers with a recent Linux kernel, which may ignore the address
   that a large mapping asks for. Only the host tools change.
+- inputmethods_LatinIME/0001-use-only-the-own-native-library.patch: the keyboard does
+  not load libjni_latinimegoogle.so, which needs a CPU with a division instruction.
 
 - hardware_qcom_fm/0001-fm-select-analog-audio-path.patch: with
   ro.fm.analogpath.supported=true (vee3), libfm_jni selects the analog path of
