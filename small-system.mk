@@ -46,5 +46,10 @@ PRODUCT_PACKAGE_OVERLAYS := \
     $(patsubst vendor/cm/overlay/dictionaries,device/lge/msm7x27a-common/overlay-dictionaries,$(PRODUCT_PACKAGE_OVERLAYS))
 endif
 
+# crDroid copies the keyboard library of Google, for typing with gestures. It divides with
+# sdiv, which the Cortex-A5 does not have, and LatinIME crashed as soon as it opened a
+# dictionary. Without that file it uses its own library.
+PRODUCT_COPY_FILES := $(filter-out %:system/lib/libjni_latinimegoogle.so,$(PRODUCT_COPY_FILES))
+
 # A script that starts nine processes to draw a logo in the log.
 PRODUCT_COPY_FILES := $(filter-out %:system/etc/init.d/00banner,$(PRODUCT_COPY_FILES))
