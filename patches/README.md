@@ -9,6 +9,16 @@ This is the branch for crDroid (crdroid-classic, 7.1). Two of the patches for Li
 address of reflected methods in the ART image writer, and the priority of the processes
 that the zygote forks.
 
+## Missing project
+
+The manifest of crDroid 7.1 leaves packages/providers/MediaProvider out, although it has
+a fork of it. Without it apps can not find any picture, song or video, and Gallery
+crashes. A project can not be a patch, so add it to .repo/local_manifests:
+
+    <project path="packages/providers/MediaProvider"
+        name="crdroid-classic/android_packages_providers_MediaProvider"
+        remote="crdroid" revision="7.1" />
+
 ## Patches
 
 - system_bt/0001-bt-warn-if-controller-misses-read-encryption-key-size.patch:
