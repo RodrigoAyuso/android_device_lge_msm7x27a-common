@@ -17,6 +17,9 @@ that the zygote forks.
   apps_Bluetooth/0001-hid-disallow-unexpected-incoming-connections.patch: only for
   crDroid. The two parts of a security fix of LineageOS that go with the third one,
   which hardware/libhardware already has; without them Bluetooth does not build.
+- art/0001-map-at-the-requested-address-on-new-host-kernels.patch: dex2oat can load
+  the boot image on computers with a recent Linux kernel, which may ignore the address
+  that a large mapping asks for. Only the host tools change.
 
 - hardware_qcom_fm/0001-fm-select-analog-audio-path.patch: with
   ro.fm.analogpath.supported=true (vee3), libfm_jni selects the analog path of

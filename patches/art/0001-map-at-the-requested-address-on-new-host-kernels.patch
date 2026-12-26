@@ -1,0 +1,37 @@
+Subject: [PATCH] Insist on the requested address when mapping files on the host
+
+Recent Linux kernels align large file mappings to 2 MB for huge pages. With another
+mapping close by, mmap() then returns some other address even if the requested one is
+free. dex2oat needs the boot images at their own address, so on such a host it could
+not load boot-framework.art and every package.odex failed:
+  Failed to mmap at expected address, mapped at 0x7f0996e00000 instead of 0x703e8000
+
+Ask with MAP_FIXED_NOREPLACE first. Only for the host, the phone does not change.
+
+---
+diff --git a/runtime/mem_map.cc b/runtime/mem_map.cc
+index c5615caa3..5488efe8f 100644
+--- a/runtime/mem_map.cc
++++ b/runtime/mem_map.cc
+@@ -809,6 +809,21 @@ void* MemMap::MapInternal(void* addr,
+   if (low_4gb) {
+     DCHECK_EQ(flags & MAP_FIXED, 0);
+   }
++#if defined(__linux__) && !defined(__ANDROID__)
++  // Recent kernels align large file mappings to 2 MB for huge pages, and then they can
++  // return another address although the requested one is free. Boot images have to be at
++  // their own address, so insist first. Older kernels ignore this flag.
++  if (addr != nullptr && (flags & MAP_FIXED) == 0) {
++    constexpr int kMapFixedNoReplace = 0x100000;  // MAP_FIXED_NOREPLACE, since Linux 4.17.
++    void* exact = mmap(addr, length, prot, flags | kMapFixedNoReplace, fd, offset);
++    if (exact == addr) {
++      return exact;
++    }
++    if (exact != MAP_FAILED) {
++      munmap(exact, length);
++    }
++  }
++#endif
+   // TODO:
+   // A page allocator would be a useful abstraction here, as
+   // 1) It is doubtful that MAP_32BIT on x86_64 is doing the right job for us
