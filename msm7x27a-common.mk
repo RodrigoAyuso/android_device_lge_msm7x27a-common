@@ -17,7 +17,7 @@ $(call inherit-product, device/lge/msm7x27a-common/graphics/product.mk)
 $(call inherit-product, device/lge/msm7x27a-common/boot/product.mk)
 $(call inherit-product, device/lge/msm7x27a-common/audio/product.mk)
 
-$(call inherit-product, device/common/gps/gps_us_supl.mk)
+$(call inherit-product-if-exists, device/common/gps/gps_us_supl.mk)
 $(call inherit-product, frameworks/native/build/phone-hdpi-512-dalvik-heap.mk)
 $(call inherit-product, vendor/lge/msm7x27a-common/msm7x27a-common-vendor.mk)
 

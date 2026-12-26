@@ -49,7 +49,11 @@
 #include <android-base/logging.h>
 #include <android-base/properties.h>
 
+#if __has_include("vendor_init.h")
+
 #include "vendor_init.h"
+
+#endif
 #include "property_service.h"
 
 using android::base::GetProperty;
