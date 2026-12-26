@@ -13,6 +13,10 @@ that the zygote forks.
 
 - system_bt/0001-bt-warn-if-controller-misses-read-encryption-key-size.patch:
   existing Bluetooth controller compatibility patch, unchanged.
+- system_bt/0002-hid-disallow-unexpected-incoming-connections.patch and
+  apps_Bluetooth/0001-hid-disallow-unexpected-incoming-connections.patch: only for
+  crDroid. The two parts of a security fix of LineageOS that go with the third one,
+  which hardware/libhardware already has; without them Bluetooth does not build.
 
 - hardware_qcom_fm/0001-fm-select-analog-audio-path.patch: with
   ro.fm.analogpath.supported=true (vee3), libfm_jni selects the analog path of

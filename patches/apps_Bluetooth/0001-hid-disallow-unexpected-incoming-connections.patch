@@ -1,0 +1,78 @@
+Subject: [PATCH] Disallow unexpected incoming HID connections 2/3
+
+The other half of system_bt/0002: LineageOS/android_packages_apps_Bluetooth, cm-14.1,
+8a1cbba7 (Himanshu Rawat).
+
+---
+diff --git a/jni/com_android_bluetooth_hid.cpp b/jni/com_android_bluetooth_hid.cpp
+index 05656313..b8ee5282 100644
+--- a/jni/com_android_bluetooth_hid.cpp
++++ b/jni/com_android_bluetooth_hid.cpp
+@@ -314,7 +314,9 @@ static jboolean connectHidNative(JNIEnv *env, jobject object, jbyteArray address
+     return ret;
+ }
+ 
+-static jboolean disconnectHidNative(JNIEnv *env, jobject object, jbyteArray address) {
++static jboolean disconnectHidNative(JNIEnv *env, jobject object,
++                                    jbyteArray address,
++                                    jboolean reconnect_allowed) {
+     bt_status_t status;
+     jbyte *addr;
+     jboolean ret = JNI_TRUE;
+@@ -326,8 +328,8 @@ static jboolean disconnectHidNative(JNIEnv *env, jobject object, jbyteArray addr
+         return JNI_FALSE;
+     }
+ 
+-    if ( (status = sBluetoothHidInterface->disconnect((bt_bdaddr_t *) addr)) !=
+-         BT_STATUS_SUCCESS) {
++    if ( (status = sBluetoothHidInterface->disconnect((bt_bdaddr_t *) addr,
++         reconnect_allowed)) != BT_STATUS_SUCCESS) {
+         ALOGE("Failed disconnect hid channel, status: %d", status);
+         ret = JNI_FALSE;
+     }
+@@ -545,7 +547,7 @@ static JNINativeMethod sMethods[] = {
+     {"initializeNative", "()V", (void *) initializeNative},
+     {"cleanupNative", "()V", (void *) cleanupNative},
+     {"connectHidNative", "([B)Z", (void *) connectHidNative},
+-    {"disconnectHidNative", "([B)Z", (void *) disconnectHidNative},
++    {"disconnectHidNative", "([BZ)Z", (void *) disconnectHidNative},
+     {"getProtocolModeNative", "([B)Z", (void *) getProtocolModeNative},
+     {"virtualUnPlugNative", "([B)Z", (void *) virtualUnPlugNative},
+     {"setProtocolModeNative", "([BB)Z", (void *) setProtocolModeNative},
+diff --git a/src/com/android/bluetooth/hid/HidService.java b/src/com/android/bluetooth/hid/HidService.java
+index 23178d04..8800278d 100644
+--- a/src/com/android/bluetooth/hid/HidService.java
++++ b/src/com/android/bluetooth/hid/HidService.java
+@@ -175,7 +175,10 @@ public class HidService extends ProfileService {
+                 case MESSAGE_DISCONNECT:
+                 {
+                     BluetoothDevice device = (BluetoothDevice) msg.obj;
+-                    if (!disconnectHidNative(Utils.getByteAddress(device)) ) {
++                    int connectionPolicy = getPriority(device);
++                    boolean reconnectAllowed =
++                            connectionPolicy == BluetoothProfile.PRIORITY_ON;
++                    if (!disconnectHidNative(Utils.getByteAddress(device), reconnectAllowed)) {
+                         broadcastConnectionState(device, BluetoothProfile.STATE_DISCONNECTING);
+                         broadcastConnectionState(device, BluetoothProfile.STATE_DISCONNECTED);
+                         break;
+@@ -195,7 +198,10 @@ public class HidService extends ProfileService {
+                        prevState == BluetoothInputDevice.STATE_DISCONNECTED &&
+                        (!okToConnect(device))) {
+                         if (DBG) Log.d(TAG,"Incoming HID connection rejected");
+-                        disconnectHidNative(Utils.getByteAddress(device));
++                        int connectionPolicy = getPriority(device);
++                        boolean reconnectAllowed =
++                                connectionPolicy == BluetoothProfile.PRIORITY_ON;
++                        disconnectHidNative(Utils.getByteAddress(device), reconnectAllowed);
+                     } else {
+                         broadcastConnectionState(device, convertHalState(halState));
+                     }
+@@ -805,7 +811,7 @@ public class HidService extends ProfileService {
+     private native void initializeNative();
+     private native void cleanupNative();
+     private native boolean connectHidNative(byte[] btAddress);
+-    private native boolean disconnectHidNative(byte[] btAddress);
++    private native boolean disconnectHidNative(byte[] btAddress, boolean reconnectAllowed);
+     private native boolean getProtocolModeNative(byte[] btAddress);
+     private native boolean virtualUnPlugNative(byte[] btAddress);
+     private native boolean setProtocolModeNative(byte[] btAddress, byte protocolMode);

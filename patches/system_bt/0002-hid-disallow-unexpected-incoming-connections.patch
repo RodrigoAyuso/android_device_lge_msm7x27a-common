@@ -1,0 +1,415 @@
+Subject: [PATCH] Disallow unexpected incoming HID connections 1/3
+
+crDroid takes hardware/libhardware from LineageOS, which has part 3/3 of this security
+fix (Bug: 308429049) and with it another signature for bthh_interface_t.disconnect().
+Its fork of this repository does not have part 1/3, so the build fails.
+
+These are three commits of LineageOS/android_system_bt, cm-14.1, together:
+  d6c0b776 HID: Update state to disconnected in virtual unplug (Hemant Gupta)
+  e40dbcf4 [BACKPORT] Disallow unexpected incoming HID connections 1/3 (Himanshu Rawat)
+  67ad62a6 btif_hh: Record pending connection address (Nolen Johnson)
+
+---
+diff --git a/btif/include/btif_hh.h b/btif/include/btif_hh.h
+index b58be360..faa5e737 100644
+--- a/btif/include/btif_hh.h
++++ b/btif/include/btif_hh.h
+@@ -85,6 +85,7 @@ typedef struct
+     UINT8             dev_handle;
+     bt_bdaddr_t       bd_addr;
+     tBTA_HH_ATTR_MASK attr_mask;
++    BOOLEAN reconnect_allowed;
+ } btif_hh_added_device_t;
+ 
+ /**
+@@ -98,6 +99,7 @@ typedef struct
+     UINT32                  device_num;
+     btif_hh_added_device_t  added_devices[BTIF_HH_MAX_ADDED_DEV];
+     btif_hh_device_t        *p_curr_dev;
++    bt_bdaddr_t             pending_conn_address;
+ } btif_hh_cb_t;
+ 
+ 
+@@ -109,7 +111,8 @@ extern btif_hh_cb_t btif_hh_cb;
+ 
+ extern btif_hh_device_t *btif_hh_find_connected_dev_by_handle(UINT8 handle);
+ extern void btif_hh_remove_device(bt_bdaddr_t bd_addr);
+-BOOLEAN btif_hh_add_added_dev(bt_bdaddr_t bda, tBTA_HH_ATTR_MASK attr_mask);
++BOOLEAN btif_hh_add_added_dev(bt_bdaddr_t bda, tBTA_HH_ATTR_MASK attr_mask,
++                                          bool reconnect_allowed);
+ extern bt_status_t btif_hh_virtual_unplug(bt_bdaddr_t *bd_addr);
+ extern void btif_hh_disconnect(bt_bdaddr_t *bd_addr);
+ extern void btif_hh_setreport(btif_hh_device_t *p_dev, bthh_report_type_t r_type,
+@@ -117,6 +120,7 @@ extern void btif_hh_setreport(btif_hh_device_t *p_dev, bthh_report_type_t r_type
+ extern void btif_hh_getreport(btif_hh_device_t *p_dev, bthh_report_type_t r_type,
+                     UINT8 reportId, UINT16 bufferSize);
+ 
+-BOOLEAN btif_hh_add_added_dev(bt_bdaddr_t bd_addr, tBTA_HH_ATTR_MASK attr_mask);
++BOOLEAN btif_hh_add_added_dev(bt_bdaddr_t bd_addr, tBTA_HH_ATTR_MASK attr_mask,
++                                          bool reconnect_allowed);
+ 
+ #endif
+diff --git a/btif/include/btif_storage.h b/btif/include/btif_storage.h
+index 98f15d66..63ce667b 100644
+--- a/btif/include/btif_storage.h
++++ b/btif/include/btif_storage.h
+@@ -160,6 +160,29 @@ BOOLEAN btif_storage_is_device_bonded(bt_bdaddr_t *remote_bd_addr);
+ *******************************************************************************/
+ bt_status_t btif_storage_load_bonded_devices(void);
+ 
++/*******************************************************************************
++ *
++ * Function         btif_storage_set_hid_connection_policy
++ *
++ * Description      Stores connection policy info in nvram
++ *
++ * Returns          BT_STATUS_SUCCESS
++ *
++ ******************************************************************************/
++bt_status_t btif_storage_set_hid_connection_policy(bt_bdaddr_t addr,
++                                                   BOOLEAN reconnect_allowed);
++/*******************************************************************************
++ *
++ * Function         btif_storage_get_hid_connection_policy
++ *
++ * Description      get connection policy info from nvram
++ *
++ * Returns          BT_STATUS_SUCCESS
++ *
++ ******************************************************************************/
++bt_status_t btif_storage_get_hid_connection_policy(bt_bdaddr_t addr,
++                                                   BOOLEAN* reconnect_allowed);
++
+ /*******************************************************************************
+ **
+ ** Function         btif_storage_read_hl_apps_cb
+diff --git a/btif/src/btif_hh.c b/btif/src/btif_hh.c
+index 69e87b9f..ddc6e162 100644
+--- a/btif/src/btif_hh.c
++++ b/btif/src/btif_hh.c
+@@ -37,6 +37,7 @@
+ #include <unistd.h>
+ 
+ #include "bta_api.h"
++#include "btcore/include/bdaddr.h"
+ #include "btif_common.h"
+ #include "btif_storage.h"
+ #include "btif_util.h"
+@@ -345,6 +346,29 @@ btif_hh_device_t *btif_hh_find_connected_dev_by_handle(UINT8 handle)
+     return NULL;
+ }
+ 
++/*******************************************************************************
++ *
++ * Function         btif_hh_find_added_dev
++ *
++ * Description      Return the added device pointer of the specified address
++ *
++ * Returns          Added device entry
++ ******************************************************************************/
++btif_hh_added_device_t* btif_hh_find_added_dev(bt_bdaddr_t *addr) {
++  for (int i = 0; i < BTIF_HH_MAX_ADDED_DEV; i++) {
++    btif_hh_added_device_t* added_dev = &btif_hh_cb.added_devices[i];
++    if (added_dev->bd_addr.address[0] == addr->address[0] &&
++        added_dev->bd_addr.address[1] == addr->address[1] &&
++        added_dev->bd_addr.address[2] == addr->address[2] &&
++        added_dev->bd_addr.address[3] == addr->address[3] &&
++        added_dev->bd_addr.address[4] == addr->address[4] &&
++        added_dev->bd_addr.address[5] == addr->address[5]) {
++      return added_dev;
++    }
++  }
++  return NULL;
++}
++
+ /*******************************************************************************
+ **
+ ** Function         btif_hh_find_dev_by_bda
+@@ -435,7 +459,8 @@ void btif_hh_start_vup_timer(bt_bdaddr_t *bd_addr)
+ **
+ ** Returns          TRUE if add successfully, otherwise FALSE.
+ *******************************************************************************/
+-BOOLEAN btif_hh_add_added_dev(bt_bdaddr_t bda, tBTA_HH_ATTR_MASK attr_mask)
++BOOLEAN btif_hh_add_added_dev(bt_bdaddr_t bda, tBTA_HH_ATTR_MASK attr_mask,
++                              BOOLEAN reconnect_allowed)
+ {
+     int i;
+     for (i = 0; i < BTIF_HH_MAX_ADDED_DEV; i++) {
+@@ -458,6 +483,7 @@ BOOLEAN btif_hh_add_added_dev(bt_bdaddr_t bda, tBTA_HH_ATTR_MASK attr_mask)
+             memcpy(&(btif_hh_cb.added_devices[i].bd_addr), &bda, BD_ADDR_LEN);
+             btif_hh_cb.added_devices[i].dev_handle = BTA_HH_INVALID_HANDLE;
+             btif_hh_cb.added_devices[i].attr_mask  = attr_mask;
++            btif_hh_cb.added_devices[i].reconnect_allowed = reconnect_allowed;
+             return TRUE;
+         }
+     }
+@@ -564,6 +590,7 @@ bt_status_t btif_hh_virtual_unplug(bt_bdaddr_t *bd_addr)
+     BTIF_TRACE_DEBUG("%s", __FUNCTION__);
+     btif_hh_device_t *p_dev;
+     char bd_str[18];
++    int i;
+     /* Check if this is not received while hid host service is disabled */
+     if (btif_hh_cb.status == BTIF_HH_DISABLED)
+     {
+@@ -586,7 +613,20 @@ bt_status_t btif_hh_virtual_unplug(bt_bdaddr_t *bd_addr)
+     }
+     else
+     {
+-        BTIF_TRACE_ERROR("%s: Error, device %s not opened.", __FUNCTION__, bd_str);
++        BTIF_TRACE_ERROR("%s: Error, device %s not opened, status = %d",
++                          __FUNCTION__, bd_str, btif_hh_cb.status);
++        if ((btif_hh_cb.pending_conn_address.address[0] == bd_addr->address[0]) &&
++            (btif_hh_cb.pending_conn_address.address[1] == bd_addr->address[1]) &&
++            (btif_hh_cb.pending_conn_address.address[2] == bd_addr->address[2]) &&
++            (btif_hh_cb.pending_conn_address.address[3] == bd_addr->address[3]) &&
++            (btif_hh_cb.pending_conn_address.address[4] == bd_addr->address[4]) &&
++            (btif_hh_cb.pending_conn_address.address[5] == bd_addr->address[5]) &&
++           (btif_hh_cb.status == BTIF_HH_DEV_CONNECTING)) {
++              btif_hh_cb.status = (BTIF_HH_STATUS)BTIF_HH_DEV_DISCONNECTED;
++              for (i = 0; i < 6; i++) {
++                  btif_hh_cb.pending_conn_address.address[i] = 0;
++              }
++        }
+         return BT_STATUS_FAIL;
+     }
+ }
+@@ -649,6 +689,7 @@ bt_status_t btif_hh_connect(bt_bdaddr_t *bd_addr)
+      pagescan mode, we will do 2 retries to connect before giving up */
+     tBTA_SEC sec_mask = BTUI_HH_SECURITY;
+     btif_hh_cb.status = BTIF_HH_DEV_CONNECTING;
++    btif_hh_cb.pending_conn_address = *bd_addr;
+     BTA_HhOpen(*bda, BTA_HH_PROTO_RPT_MODE, sec_mask);
+ 
+     HAL_CBACK(bt_hh_callbacks, connection_state_cb, bd_addr, BTHH_CONN_STATE_CONNECTING);
+@@ -723,6 +764,40 @@ void btif_hh_getreport(btif_hh_device_t *p_dev, bthh_report_type_t r_type,
+ **
+ *****************************************************************************/
+ 
++static bt_bdaddr_t convert_bd_addr(BD_ADDR bd_addr) {
++  bt_bdaddr_t retval;
++  retval.address[0] = bd_addr[0];
++  retval.address[1] = bd_addr[1];
++  retval.address[2] = bd_addr[2];
++  retval.address[3] = bd_addr[3];
++  retval.address[4] = bd_addr[4];
++  retval.address[5] = bd_addr[5];
++  return retval;
++}
++
++static BOOLEAN btif_hh_connection_allowed(bt_bdaddr_t bda) {
++  /* Accept connection only if reconnection is allowed for the known device, or
++   * outgoing connection was requested */
++  btif_hh_added_device_t* added_dev = btif_hh_find_added_dev(&bda);
++  if (added_dev != NULL && added_dev->reconnect_allowed) {
++    LOG_VERBOSE(LOG_TAG, "Connection allowed %s",
++                bdaddr_to_string(bda, bdstr, sizeof(bdstr)));
++    return TRUE;
++  } else if (btif_hh_cb.pending_conn_address.address[0] == bda.address[0] &&
++             btif_hh_cb.pending_conn_address.address[1] == bda.address[1] &&
++             btif_hh_cb.pending_conn_address.address[2] == bda.address[2] &&
++             btif_hh_cb.pending_conn_address.address[3] == bda.address[3] &&
++             btif_hh_cb.pending_conn_address.address[4] == bda.address[4] &&
++             btif_hh_cb.pending_conn_address.address[5] == bda.address[5]) {
++    LOG_VERBOSE(LOG_TAG, "Device connection was pending for: %s, status: %s",
++                bdaddr_to_string(bda, bdstr, sizeof(bdstr)),
++                btif_hh_status_text(btif_hh_cb.status).c_str());
++    return TRUE;
++  }
++
++  return FALSE;
++}
++
+ /*******************************************************************************
+ **
+ ** Function         btif_hh_upstreams_evt
+@@ -774,8 +849,26 @@ static void btif_hh_upstreams_evt(UINT16 event, char* p_param)
+                 BTIF_TRACE_WARNING("BTA_HH_DISABLE_EVT: Error, HH disabling failed, status = %d", p_data->status);
+             break;
+ 
+-        case BTA_HH_OPEN_EVT:
++        case BTA_HH_OPEN_EVT: {
+             BTIF_TRACE_WARNING("%s: BTA_HH_OPN_EVT: handle=%d, status =%d",__FUNCTION__, p_data->conn.handle, p_data->conn.status);
++
++            if (!btif_hh_connection_allowed(convert_bd_addr(p_data->conn.bda))) {
++              LOG_WARN(LOG_TAG, "Reject Incoming HID Connection, device: %s", p_data->conn.bda);
++              btif_hh_device_t* p_dev =
++                  btif_hh_find_connected_dev_by_handle(p_data->conn.handle);
++              if (p_dev != NULL) {
++                p_dev->dev_status = BTHH_CONN_STATE_DISCONNECTED;
++              }
++
++              btif_hh_cb.status = (BTIF_HH_STATUS)BTIF_HH_DEV_DISCONNECTED;
++              BTA_HhClose(p_data->conn.handle);
++              HAL_CBACK(bt_hh_callbacks, connection_state_cb, (bt_bdaddr_t*) &p_data->conn.bda,
++                        BTHH_CONN_STATE_DISCONNECTED);
++              return;
++            }
++
++            memset(&btif_hh_cb.pending_conn_address, 0, sizeof(bt_bdaddr_t));
++
+             if (p_data->conn.status == BTA_HH_OK) {
+                 p_dev = btif_hh_find_connected_dev_by_handle(p_data->conn.handle);
+                 if (p_dev == NULL) {
+@@ -824,6 +917,7 @@ static void btif_hh_upstreams_evt(UINT16 event, char* p_param)
+                 btif_hh_cb.status = BTIF_HH_DEV_DISCONNECTED;
+             }
+             break;
++        }
+ 
+         case BTA_HH_CLOSE_EVT:
+             BTIF_TRACE_DEBUG("BTA_HH_CLOSE_EVT: status = %d, handle = %d",
+@@ -970,7 +1064,7 @@ static void btif_hh_upstreams_evt(UINT16 event, char* p_param)
+                     p_data->dscp_info.vendor_id, p_data->dscp_info.product_id,
+                     p_data->dscp_info.version,   p_data->dscp_info.ctry_code,
+                     len, p_data->dscp_info.descriptor.dsc_list);
+-                if (btif_hh_add_added_dev(p_dev->bd_addr, p_dev->attr_mask)) {
++                if (btif_hh_add_added_dev(p_dev->bd_addr, p_dev->attr_mask, TRUE)) {
+                     BD_ADDR bda;
+                     bdcpy(bda, p_dev->bd_addr.address);
+                     tBTA_HH_DEV_DSCP_INFO dscp_info;
+@@ -990,6 +1084,8 @@ static void btif_hh_upstreams_evt(UINT16 event, char* p_param)
+                                                         p_data->dscp_info.ssr_max_latency, p_data->dscp_info.ssr_min_tout,
+                                                         len, p_data->dscp_info.descriptor.dsc_list);
+ 
++                    btif_storage_set_hid_connection_policy(p_dev->bd_addr, TRUE);
++
+                     ASSERTC(ret == BT_STATUS_SUCCESS, "storing hid info failed", ret);
+                     BTIF_TRACE_WARNING("BTA_HH_GET_DSCP_EVT: Called add device");
+ 
+@@ -1298,6 +1394,13 @@ static bt_status_t connect( bt_bdaddr_t *bd_addr)
+     }
+     if(btif_hh_cb.status != BTIF_HH_DEV_CONNECTING)
+     {
++        /* If the device was already added, ensure that reconnections are allowed */
++        btif_hh_added_device_t* added_dev = btif_hh_find_added_dev(bd_addr);
++        if (added_dev != NULL && !added_dev->reconnect_allowed) {
++          added_dev->reconnect_allowed = TRUE;
++          btif_storage_set_hid_connection_policy(*bd_addr, TRUE);
++        }
++
+         btif_transfer_context(btif_hh_handle_evt, BTIF_HH_CONNECT_REQ_EVT,
+                                  (char*)bd_addr, sizeof(bt_bdaddr_t), NULL);
+         return BT_STATUS_SUCCESS;
+@@ -1315,16 +1418,28 @@ static bt_status_t connect( bt_bdaddr_t *bd_addr)
+ ** Returns         bt_status_t
+ **
+ *******************************************************************************/
+-static bt_status_t disconnect( bt_bdaddr_t *bd_addr )
++static bt_status_t disconnect( bt_bdaddr_t *bd_addr, BOOLEAN reconnect_allowed )
+ {
+     CHECK_BTHH_INIT();
+     btif_hh_device_t *p_dev;
++    bdstr_t bdstr;
+ 
+     if (btif_hh_cb.status == BTIF_HH_DISABLED)
+     {
+         BTIF_TRACE_WARNING("%s: Error, HH status = %d", __FUNCTION__, btif_hh_cb.status);
+         return BT_STATUS_FAIL;
+     }
++
++    if (!reconnect_allowed) {
++      LOG_INFO(LOG_TAG, "Incoming reconnections disabled for device %s",
++               bdaddr_to_string(bd_addr, bdstr, sizeof(bdstr)));
++      btif_hh_added_device_t* added_dev = btif_hh_find_added_dev(bd_addr);
++      if (added_dev != NULL && added_dev->reconnect_allowed) {
++        added_dev->reconnect_allowed = FALSE;
++        btif_storage_set_hid_connection_policy(added_dev->bd_addr, FALSE);
++      }
++    }
++
+     p_dev = btif_hh_find_connected_dev_by_bda(bd_addr);
+     if (p_dev != NULL)
+     {
+@@ -1411,10 +1526,11 @@ static bt_status_t set_info (bt_bdaddr_t *bd_addr, bthh_hid_info_t hid_info )
+     dscp_info.descriptor.dsc_list = (UINT8 *)osi_malloc(dscp_info.descriptor.dl_len);
+     memcpy(dscp_info.descriptor.dsc_list, &(hid_info.dsc_list), hid_info.dl_len);
+ 
+-    if (btif_hh_add_added_dev(*bd_addr, hid_info.attr_mask))
++    if (btif_hh_add_added_dev(*bd_addr, hid_info.attr_mask, TRUE))
+     {
+         BTA_HhAddDev(*bda, hid_info.attr_mask, hid_info.sub_class,
+                      hid_info.app_id, dscp_info);
++        btif_storage_set_hid_connection_policy(*bd_addr, TRUE);
+     }
+ 
+     osi_free_and_reset((void **)&dscp_info.descriptor.dsc_list);
+diff --git a/btif/src/btif_storage.c b/btif/src/btif_storage.c
+index 97817833..8253cf7d 100644
+--- a/btif/src/btif_storage.c
++++ b/btif/src/btif_storage.c
+@@ -79,6 +79,8 @@
+ #define BTIF_STORAGE_KEY_ADAPTER_SCANMODE "ScanMode"
+ #define BTIF_STORAGE_KEY_ADAPTER_DISC_TIMEOUT "DiscoveryTimeout"
+ 
++#define BTIF_STORAGE_KEY_HID_RECONNECT_ALLOWED "HidReConnectAllowed"
++
+ /* This is a local property to add a device found */
+ #define BT_PROPERTY_REMOTE_DEVICE_TIMESTAMP 0xFF
+ 
+@@ -1345,6 +1347,52 @@ bt_status_t btif_storage_get_remote_addr_type(bt_bdaddr_t *remote_bd_addr,
+     return ret ? BT_STATUS_SUCCESS : BT_STATUS_FAIL;
+ }
+ #endif
++
++/*******************************************************************************
++ *
++ * Function         btif_storage_set_hid_connection_policy
++ *
++ * Description      Stores connection policy info in nvram
++ *
++ * Returns          BT_STATUS_SUCCESS
++ *
++ ******************************************************************************/
++bt_status_t btif_storage_set_hid_connection_policy(bt_bdaddr_t addr,
++                                                   BOOLEAN reconnect_allowed) {
++  bdstr_t bdstr;
++
++  if (btif_config_set_int(bdaddr_to_string(&addr, bdstr, sizeof(bdstr)),
++                          BTIF_STORAGE_KEY_HID_RECONNECT_ALLOWED,
++                          reconnect_allowed)) {
++    return BT_STATUS_SUCCESS;
++  } else {
++    return BT_STATUS_FAIL;
++  }
++}
++
++/*******************************************************************************
++ *
++ * Function         btif_storage_get_hid_connection_policy
++ *
++ * Description      get connection policy info from nvram
++ *
++ * Returns          BT_STATUS_SUCCESS
++ *
++ ******************************************************************************/
++bt_status_t btif_storage_get_hid_connection_policy(bt_bdaddr_t addr,
++                                                   BOOLEAN* reconnect_allowed) {
++  bdstr_t bdstr;
++
++  // For backward compatibility, assume that the reconnection is allowed in the
++  // absence of the key
++  int value = 1;
++  btif_config_get_int(bdaddr_to_string(&addr, bdstr, sizeof(bdstr)),
++                      BTIF_STORAGE_KEY_HID_RECONNECT_ALLOWED, &value);
++  *reconnect_allowed = (value != 0);
++
++  return BT_STATUS_SUCCESS;
++}
++
+ /*******************************************************************************
+ **
+ ** Function         btif_storage_add_hid_device_info
+@@ -1447,8 +1495,12 @@ bt_status_t btif_storage_load_bonded_hid_info(void)
+                     btif_config_get_bin(name, "HidDescriptor", (uint8_t *)dscp_info.descriptor.dsc_list, &len);
+                 }
+                 string_to_bdaddr(name, &bd_addr);
++
++                BOOLEAN reconnect_allowed = false;
++                btif_storage_get_hid_connection_policy(bd_addr, &reconnect_allowed);
++
+                 // add extracted information to BTA HH
+-                if (btif_hh_add_added_dev(bd_addr,attr_mask))
++                if (btif_hh_add_added_dev(bd_addr, attr_mask, reconnect_allowed ))
+                 {
+                     BTA_HhAddDev(bd_addr.address, attr_mask, sub_class,
+                             app_id, dscp_info);
