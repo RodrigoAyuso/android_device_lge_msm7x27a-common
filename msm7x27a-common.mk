@@ -327,6 +327,10 @@ PRODUCT_PROPERTY_OVERRIDES += \
 PRODUCT_PROPERTY_OVERRIDES += \
     ro.camera.no_flash_units=true
 
+# The animation of crDroid is 1800 pixels wide: only its middle would be seen, and each
+# frame takes 2.7 MB. The same one for 240x320, by prebuilt/make-bootanimation-crdroid.py.
+PRODUCT_BOOTANIMATION := device/lge/msm7x27a-common/prebuilt/bootanimation-crdroid-240x320.zip
+
 # See small/Android.mk
 PRODUCT_PACKAGES += \
     LgeSmallSystem
